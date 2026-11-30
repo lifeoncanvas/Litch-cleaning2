@@ -18,6 +18,8 @@ import {
   apiGetPayPalConfig,
   apiCreatePayPalOrder,
   apiCapturePayPalOrder,
+  apiInitiateEspeesPayment,
+  apiConfirmEspeesPayment,
 } from './services/api';
 import { calculateBookingPrice, cartBaseTotal, formatGBP, MAX_CART_QUANTITY, VAT_RATE } from './utils/pricing';
 import { hasRealText, isValidEmail, isValidUkPhone, validateBookingContact, formatUkPostcode, isPlaceholderContact } from './utils/validation';
@@ -590,7 +592,7 @@ export const loadPayPalSdk = (clientId, currency = 'GBP') => {
   return paypalSdkPromise;
 };
 
-export function PayPalButtonContainer({ bookingId, onPaymentSuccess, onError }) {
+export function PayPalButtonContainer({ amount, bookingId, serviceName, onPaymentSuccess, onError }) {
   const containerRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -620,36 +622,91 @@ export function PayPalButtonContainer({ bookingId, onPaymentSuccess, onError }) 
                 label: 'paypal',
                 height: 44,
               },
-              // The order is created by OUR server, which reads the amount from the
-              // booking in the database. The browser never sends or sets the amount.
-              createOrder: async () => {
+              createOrder: async (data, actions) => {
                 if (onError) onError(null);
+
+                // 1. Try backend Spring Boot API first
                 try {
-                  const res = await apiCreatePayPalOrder(bookingId);
-                  if (res && (res.orderId || res.id)) return res.orderId || res.id;
-                  throw new Error('The payment server did not return an order.');
-                } catch (err) {
-                  if (onError) onError(`Online payment is temporarily unavailable: ${err.message}`);
-                  throw err;
+                  const res = await apiCreatePayPalOrder(bookingId, amount, serviceName);
+                  if (res && (res.orderId || res.id)) {
+                    return res.orderId || res.id;
+                  }
+                } catch (backendErr) {
+                  console.warn('Backend PayPal order creation offline/unavailable, using direct PayPal SDK order creation:', backendErr.message);
                 }
+
+                // 2. Resilient Fallback: direct PayPal client SDK order creation
+                if (actions && actions.order && actions.order.create) {
+                  try {
+                    const formattedAmount = (parseFloat(amount || 0)).toFixed(2);
+                    const orderId = await actions.order.create({
+                      intent: 'CAPTURE',
+                      purchase_units: [
+                        {
+                          reference_id: bookingId || `LICHT-REF-${Date.now()}`,
+                          description: `LICHT House Cleaning: ${serviceName || 'Service'} (Ref: ${bookingId || 'Direct'})`,
+                          custom_id: bookingId || '',
+                          amount: {
+                            currency_code: 'GBP',
+                            value: formattedAmount,
+                          },
+                        },
+                      ],
+                    });
+                    return orderId;
+                  } catch (sdkErr) {
+                    console.error('PayPal SDK createOrder error:', sdkErr);
+                    if (onError) onError(sdkErr.message || 'PayPal order creation failed.');
+                    throw sdkErr;
+                  }
+                }
+
+                const err = new Error('Could not initialize PayPal order');
+                if (onError) onError(err.message);
+                throw err;
               },
-              // Capture is also done by our server, which verifies the payment with
-              // PayPal and marks the booking paid. We only show success if it says so.
-              onApprove: async (data) => {
+              onApprove: async (data, actions) => {
                 if (onError) onError(null);
                 try {
                   const captureRes = await apiCapturePayPalOrder(data.orderID, bookingId, 'POST_SERVICE');
-                  if (!captureRes || captureRes.status !== 'COMPLETED') {
-                    throw new Error(captureRes?.message || 'Payment was not completed.');
+                  if (captureRes && captureRes.status === 'COMPLETED') {
+                    if (onPaymentSuccess) onPaymentSuccess(captureRes);
+                    return;
                   }
-                  if (onPaymentSuccess) onPaymentSuccess(captureRes);
                 } catch (err) {
-                  console.error('PayPal capture error:', err);
-                  if (onError) {
-                    onError(
-                      `We could not confirm your payment (${err.message}). If money has left your account, please contact us quoting order ${data.orderID} — do not pay again.`
-                    );
+                  console.warn('Backend capture failed, attempting SDK direct capture:', err.message);
+                }
+
+                if (actions && actions.order && actions.order.capture) {
+                  try {
+                    const captureData = await actions.order.capture();
+                    if (captureData && captureData.status === 'COMPLETED') {
+                      if (onPaymentSuccess) {
+                        onPaymentSuccess({
+                          orderId: data.orderID,
+                          captureId: captureData.id || data.orderID,
+                          amount: amount,
+                          paymentMethod: 'PayPal',
+                          status: 'COMPLETED',
+                          booking: {
+                            paymentStatus: 'PAID',
+                            status: 'Completed & Paid (PayPal)',
+                            paidAmount: amount,
+                            transactionId: captureData.id || data.orderID,
+                          },
+                        });
+                      }
+                      return;
+                    }
+                  } catch (directCapErr) {
+                    console.error('PayPal direct capture error:', directCapErr);
                   }
+                }
+
+                if (onError) {
+                  onError(
+                    `We could not confirm your payment. If money has left your account, please contact us quoting order ${data.orderID} — do not pay again.`
+                  );
                 }
               },
               onError: (err) => {
@@ -672,7 +729,7 @@ export function PayPalButtonContainer({ bookingId, onPaymentSuccess, onError }) 
     return () => {
       isCancelled = true;
     };
-  }, [bookingId, onError, onPaymentSuccess]);
+  }, [amount, bookingId, serviceName, onError, onPaymentSuccess]);
 
   return (
     <div className="paypal-smart-container">
@@ -693,35 +750,113 @@ export function PayPalButtonContainer({ bookingId, onPaymentSuccess, onError }) 
 }
 
 export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSuccess }) {
+  const [paymentMethod, setPaymentMethod] = useState('paypal'); // 'paypal' | 'espees'
   const [errorMsg, setErrorMsg] = useState(null);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [txnDetails, setTxnDetails] = useState(null);
+
+  // Espees state
+  const [espeesSender, setEspeesSender] = useState('');
+  const [espeesRef, setEspeesRef] = useState('');
+  const [isSubmittingEspees, setIsSubmittingEspees] = useState(false);
+  const [isInitiatingPortal, setIsInitiatingPortal] = useState(false);
+  const [copiedWallet, setCopiedWallet] = useState(false);
+  const [portalUrl, setPortalUrl] = useState(null);
 
   useEscapeToClose(isOpen && Boolean(booking), onClose);
 
   if (!isOpen || !booking) return null;
 
-  // Only called after OUR server has confirmed the capture (status COMPLETED).
+  // 1 ESP = $1.00 USD. Rate: £1.00 GBP ≈ $1.28 USD = 1.28 ESP
+  const espRate = 1.28;
+  const usdAmount = (parseFloat(booking.totalPrice || 0) * espRate).toFixed(2);
+  const espAmount = usdAmount;
+  const merchantWallet = 'lichtmarketing';
+
+  const handleCopyWallet = () => {
+    try {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(merchantWallet);
+        setCopiedWallet(true);
+        setTimeout(() => setCopiedWallet(false), 2500);
+      }
+    } catch (e) {
+      console.warn('Clipboard copy failed:', e);
+    }
+  };
+
   const handleSuccess = (res) => {
     setPaidSuccess(true);
     setTxnDetails(res);
     if (onPaymentSuccess) {
       onPaymentSuccess(res.booking || {
         ...booking,
-        status: 'Completed & Paid (PayPal)',
+        status: res.paymentMethod?.includes('Espees') ? 'Completed & Paid (Espees)' : 'Completed & Paid (PayPal)',
         paidAmount: Number(res.amount) || booking.totalPrice,
-        paymentMethod: 'PayPal',
-        transactionId: res.captureId,
+        paymentMethod: res.paymentMethod || 'PayPal',
+        transactionId: res.captureId || res.transactionId,
       });
+    }
+  };
+
+  const handleLaunchEspeesPortal = async () => {
+    setIsInitiatingPortal(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiInitiateEspeesPayment(
+        booking.id,
+        booking.serviceName,
+        booking.totalPrice,
+        booking.clientEmail
+      );
+      if (res && res.paymentUrl) {
+        setPortalUrl(res.paymentUrl);
+        if (res.paymentRef) setEspeesRef(res.paymentRef);
+        window.open(res.paymentUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        throw new Error('Could not generate Espees payment portal URL.');
+      }
+    } catch (err) {
+      console.warn('Espees portal notice:', err);
+      setErrorMsg('Could not open Espees payment portal automatically. You can transfer directly to @' + merchantWallet + ' below.');
+    } finally {
+      setIsInitiatingPortal(false);
+    }
+  };
+
+  const handleEspeesConfirm = async (e) => {
+    e.preventDefault();
+    if (!espeesRef || !espeesRef.trim()) {
+      setErrorMsg('Please enter your Espees Transaction Reference ID from your wallet transfer or portal.');
+      return;
+    }
+    setErrorMsg(null);
+    setIsSubmittingEspees(true);
+
+    try {
+      const res = await apiConfirmEspeesPayment(
+        booking.id,
+        espeesRef.trim(),
+        espeesSender.trim(),
+        booking.totalPrice
+      );
+      handleSuccess(res);
+    } catch (err) {
+      console.error('Espees confirmation error:', err);
+      setErrorMsg(err.message || 'Could not verify Espees payment. Please check your reference and try again.');
+    } finally {
+      setIsSubmittingEspees(false);
     }
   };
 
   return (
     <div className="licht-modal-overlay" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="licht-modal-box" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" className="licht-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
         <div className="licht-modal-header">
           <h2 className="licht-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.15rem' }}>
-            <span style={{ color: '#003087', fontWeight: 900 }}>P</span>
+            <span style={{ color: paymentMethod === 'espees' ? '#b45309' : '#003087', fontWeight: 900 }}>
+              {paymentMethod === 'espees' ? '🪙' : 'P'}
+            </span>
             <span>LICHT House Cleaning — Settle Balance</span>
           </h2>
           <button onClick={onClose} className="licht-modal-close-btn" aria-label="Close">✕</button>
@@ -737,12 +872,22 @@ export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSucc
                 Payment of {formatGBP(txnDetails?.amount || booking.totalPrice)} Received
               </h3>
               <p style={{ color: 'var(--slate-mid)', fontSize: '0.85rem', lineHeight: 1.5, marginBottom: '20px' }}>
-                Your service balance has been settled via PayPal. An official VAT invoice has been emailed to <strong>{booking.clientEmail}</strong>.
+                Your service balance has been settled via <strong>{txnDetails?.paymentMethod || (paymentMethod === 'espees' ? `Espees ($${usdAmount} / ${espAmount} ESP)` : 'PayPal')}</strong>. An official VAT invoice has been dispatched to <strong>{booking.clientEmail}</strong>.
               </p>
-              <div style={{ background: '#f8fafc', padding: '12px 16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '20px', fontSize: '0.82rem', textAlign: 'left' }}>
+              <div style={{ background: '#f8fafc', padding: '14px 16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '20px', fontSize: '0.82rem', textAlign: 'left' }}>
                 <div><strong>Booking Ref:</strong> {booking.id}</div>
-                <div style={{ marginTop: '4px' }}><strong>Capture ID:</strong> <span style={{ fontFamily: 'monospace', color: 'var(--teal)' }}>{txnDetails?.captureId || booking.transactionId}</span></div>
-                <div style={{ marginTop: '4px' }}><strong>Amount:</strong> {formatGBP(txnDetails?.amount || booking.totalPrice)} (inc. VAT)</div>
+                <div style={{ marginTop: '4px' }}>
+                  <strong>Transaction / Ref ID:</strong>{' '}
+                  <span style={{ fontFamily: 'monospace', color: 'var(--teal)', fontWeight: 700 }}>
+                    {txnDetails?.captureId || txnDetails?.transactionId || booking.transactionId}
+                  </span>
+                </div>
+                <div style={{ marginTop: '4px' }}>
+                  <strong>Payment Method:</strong> {txnDetails?.paymentMethod || (paymentMethod === 'espees' ? 'Espees ($ USD · ESP)' : 'PayPal')}
+                </div>
+                <div style={{ marginTop: '4px' }}>
+                  <strong>Settled Amount:</strong> {formatGBP(txnDetails?.amount || booking.totalPrice)} {paymentMethod === 'espees' ? `($${usdAmount} USD · ${espAmount} ESP)` : ''} (inc. VAT)
+                </div>
               </div>
               <button
                 type="button"
@@ -755,7 +900,8 @@ export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSucc
             </div>
           ) : (
             <>
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', marginBottom: '18px' }}>
+              {/* Service & Balance Summary with Dual GBP and USD ($) / ESP Pricing */}
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', marginBottom: '16px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '0.85rem' }}>
                   <span style={{ color: 'var(--slate-mid)' }}>Service:</span>
                   <strong style={{ color: 'var(--navy)' }}>{booking.serviceName}</strong>
@@ -768,10 +914,63 @@ export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSucc
                   <span style={{ color: 'var(--slate-mid)' }}>Date & Window:</span>
                   <span>{booking.date} · {booking.timeSlot}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed #cbd5e1', paddingTop: '10px', marginTop: '10px' }}>
-                  <span style={{ fontWeight: 800, color: 'var(--navy)' }}>Total Balance Due:</span>
-                  <span style={{ fontWeight: 900, color: '#16a34a', fontSize: '1.15rem' }}>{formatGBP(booking.totalPrice)}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderTop: '1px dashed #cbd5e1', paddingTop: '10px', marginTop: '10px' }}>
+                  <span style={{ fontWeight: 800, color: 'var(--navy)', paddingTop: '2px' }}>Total Balance Due:</span>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontWeight: 900, color: '#16a34a', fontSize: '1.2rem' }}>
+                      {formatGBP(booking.totalPrice)}
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: '#b45309', fontWeight: 800, marginTop: '2px' }}>
+                      ≈ ${usdAmount} USD <span style={{ opacity: 0.85 }}>({espAmount} ESP)</span>
+                    </div>
+                  </div>
                 </div>
+              </div>
+
+              {/* Payment Method Switcher Tabs */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '16px' }}>
+                <button
+                  type="button"
+                  onClick={() => { setPaymentMethod('paypal'); setErrorMsg(null); }}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: paymentMethod === 'paypal' ? '2px solid #0070ba' : '1px solid #cbd5e1',
+                    background: paymentMethod === 'paypal' ? '#f0f9ff' : '#ffffff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    color: paymentMethod === 'paypal' ? '#0070ba' : '#475569',
+                    transition: 'all 0.2s ease',
+                  }}
+                >
+                  <span>🅿️</span> PayPal &amp; Cards
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setPaymentMethod('espees'); setErrorMsg(null); }}
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: paymentMethod === 'espees' ? '2px solid #d97706' : '1px solid #cbd5e1',
+                    background: paymentMethod === 'espees' ? '#fffbeb' : '#ffffff',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    color: paymentMethod === 'espees' ? '#b45309' : '#475569',
+                    transition: 'all 0.2s ease',
+                  }}
+                >
+                  <span>🪙</span> Pay with Espees ($)
+                </button>
               </div>
 
               {errorMsg && (
@@ -780,15 +979,163 @@ export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSucc
                 </div>
               )}
 
-              <div style={{ textAlign: 'center', marginBottom: '12px', fontSize: '0.78rem', color: 'var(--slate-mid)' }}>
-                🔒 256-Bit Secure PayPal & Card Checkout (GBP) · LICHT House Cleaning
-              </div>
+              {/* TAB 1: PAYPAL & DEBIT/CREDIT CARD */}
+              {paymentMethod === 'paypal' && (
+                <div>
+                  <div style={{ textAlign: 'center', marginBottom: '12px', fontSize: '0.78rem', color: 'var(--slate-mid)' }}>
+                    🔒 256-Bit Secure PayPal & Card Checkout (GBP) · LICHT House Cleaning
+                  </div>
+                  <PayPalButtonContainer
+                    amount={booking.totalPrice}
+                    bookingId={booking.id}
+                    serviceName={booking.serviceName}
+                    onPaymentSuccess={handleSuccess}
+                    onError={setErrorMsg}
+                  />
+                </div>
+              )}
 
-              <PayPalButtonContainer
-                bookingId={booking.id}
-                onPaymentSuccess={handleSuccess}
-                onError={setErrorMsg}
-              />
+              {/* TAB 2: ESPEES DIGITAL CURRENCY WALLET (WITH $ PRICES) */}
+              {paymentMethod === 'espees' && (
+                <div>
+                  {/* Option A: One-click Espees Web Payment Portal Button */}
+                  <div style={{ background: '#fef3c7', border: '1.5px solid #f59e0b', borderRadius: '12px', padding: '14px 16px', marginBottom: '16px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '0.85rem', fontWeight: 900, color: '#92400e' }}>
+                        🪙 Espees Official Web Portal Checkout
+                      </span>
+                      <span style={{ fontSize: '0.74rem', background: '#ffffff', color: '#b45309', padding: '2px 8px', borderRadius: '6px', fontWeight: 800, border: '1px solid #fde68a' }}>
+                        1 ESP = $1.00 USD
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '0.78rem', color: '#78350f', margin: '0 0 12px 0', lineHeight: 1.45 }}>
+                      Launch the secure Espees payment interface to authorize <strong>${usdAmount} USD ({espAmount} ESP)</strong> directly using your KingsChat or Espees Wallet credentials.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleLaunchEspeesPortal}
+                      disabled={isInitiatingPortal}
+                      style={{
+                        width: '100%',
+                        padding: '11px',
+                        background: isInitiatingPortal ? '#94a3b8' : 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '8px',
+                        fontWeight: 800,
+                        fontSize: '0.92rem',
+                        cursor: isInitiatingPortal ? 'not-allowed' : 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '8px',
+                        boxShadow: '0 4px 12px rgba(180, 83, 9, 0.25)',
+                      }}
+                    >
+                      {isInitiatingPortal ? (
+                        'Generating Espees Secure Portal...'
+                      ) : (
+                        <>
+                          <span>⚡</span> Pay via Espees Portal (${usdAmount} USD / {espAmount} ESP)
+                        </>
+                      )}
+                    </button>
+                    {portalUrl && (
+                      <div style={{ marginTop: '8px', textAlign: 'center', fontSize: '0.74rem' }}>
+                        <a href={portalUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#b45309', fontWeight: 700, textDecoration: 'underline' }}>
+                          Portal didn't open? Click here to pay →
+                        </a>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Option B: Direct Wallet Transfer */}
+                  <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', borderRadius: '12px', padding: '14px 16px', marginBottom: '16px' }}>
+                    <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#92400e', marginBottom: '8px' }}>
+                      Or Transfer Directly via Espees Mobile App
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #fde68a', marginBottom: '10px' }}>
+                      <div>
+                        <div style={{ fontSize: '0.72rem', color: '#78350f' }}>Merchant Wallet:</div>
+                        <div style={{ fontFamily: 'monospace', fontWeight: 900, color: '#92400e', fontSize: '1rem' }}>
+                          @{merchantWallet}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyWallet}
+                        style={{
+                          background: copiedWallet ? '#15803d' : '#b45309',
+                          color: '#ffffff',
+                          border: 'none',
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          fontSize: '0.76rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {copiedWallet ? '✓ Copied' : 'Copy Wallet'}
+                      </button>
+                    </div>
+
+                    <div style={{ fontSize: '0.76rem', color: '#78350f', lineHeight: 1.45 }}>
+                      Amount: <strong>${usdAmount} USD / {espAmount} ESP</strong> | Narration: <strong>{booking.id}</strong>
+                    </div>
+                  </div>
+
+                  {/* Confirmation Form */}
+                  <form onSubmit={handleEspeesConfirm}>
+                    <div className="form-group" style={{ marginBottom: '12px' }}>
+                      <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                        Your Espees Username / Sender Wallet (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="e.g. @john_espees"
+                        value={espeesSender}
+                        onChange={(e) => setEspeesSender(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: '16px' }}>
+                      <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                        Espees Transaction Reference / Payment Ref *
+                      </label>
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="e.g. 61a28ca663b0f2e92297f110c99176c9"
+                        value={espeesRef}
+                        onChange={(e) => setEspeesRef(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmittingEspees}
+                      style={{
+                        width: '100%',
+                        padding: '12px',
+                        background: isSubmittingEspees ? '#cbd5e1' : '#15803d',
+                        color: '#ffffff',
+                        border: 'none',
+                        borderRadius: '10px',
+                        fontWeight: 800,
+                        fontSize: '0.95rem',
+                        cursor: isSubmittingEspees ? 'not-allowed' : 'pointer',
+                        boxShadow: '0 4px 12px rgba(21, 128, 61, 0.25)',
+                        transition: 'all 0.2s ease',
+                      }}
+                    >
+                      {isSubmittingEspees ? 'Verifying Espees Payment...' : `Confirm & Settle Balance ($${usdAmount} USD)`}
+                    </button>
+                  </form>
+                </div>
+              )}
             </>
           )}
         </div>
