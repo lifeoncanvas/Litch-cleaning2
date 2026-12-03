@@ -107,3 +107,36 @@ test('C3: a role in localStorage without a server token does not unlock the admi
   expect(screen.queryByText(/Client Bookings & Orders/i)).not.toBeInTheDocument();
   window.history.pushState({}, '', '/');
 });
+
+test('TC-UI-06 & TC-A11Y-03: registration has labelled inputs, privacy link, and requires consent', async () => {
+  render(<App />);
+  fireEvent.click(screen.getAllByRole('button', { name: /^login$/i })[0]);
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.click(within(dialog).getByRole('button', { name: /New Client Registration/i }));
+
+  expect(within(dialog).getByLabelText(/Full Name/i)).toBeInTheDocument();
+  expect(within(dialog).getByLabelText(/Email Address/i)).toBeInTheDocument();
+  expect(within(dialog).getByLabelText(/Password/i)).toBeInTheDocument();
+  const consentCheckbox = within(dialog).getByLabelText(/Privacy Policy/i);
+  expect(consentCheckbox).not.toBeChecked();
+  expect(within(dialog).getByRole('link', { name: /Privacy Policy/i })).toHaveAttribute('href', '/#privacy');
+
+  fireEvent.change(within(dialog).getByLabelText(/Full Name/i), { target: { value: 'Jane Smith' } });
+  fireEvent.change(within(dialog).getByLabelText(/Email Address/i), { target: { value: 'jane@example.com' } });
+  fireEvent.change(within(dialog).getByLabelText(/Password/i), { target: { value: 'StrongPass123' } });
+  fireEvent.submit(dialog.querySelector('form'));
+
+  expect(await within(dialog).findByText(/accept our Privacy Policy/i)).toBeInTheDocument();
+});
+
+test('TC-UI-09 & TC-PERF-02: footer omits placeholder phone and all service images are self-hosted', () => {
+  const { SERVICES_DATA, SECTORS_DATA } = require('./data/servicesData');
+  render(<App />);
+  const footer = screen.getByRole('contentinfo');
+  expect(within(footer).getByText('info@lichtmarketinglimited.org')).toBeInTheDocument();
+  expect(within(footer).queryByText(/020 8000 0000/)).not.toBeInTheDocument();
+
+  const allImgs = [...SERVICES_DATA, ...SECTORS_DATA].map((item) => item.img);
+  expect(allImgs.every((src) => src.startsWith('/'))).toBe(true);
+  expect(allImgs.some((src) => src.includes('unsplash.com'))).toBe(false);
+});

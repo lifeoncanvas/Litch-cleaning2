@@ -82,7 +82,7 @@ export function ToastNotification({ message, onClose }) {
 }
 
 /* ==========================================================================
-   2. AUTHENTICATION MODAL (LOGIN / REGISTER / QUICK DEMO / FORGOT / RESET)
+   2. AUTHENTICATION MODAL (LOGIN / REGISTER / FORGOT / RESET PASSWORD)
    ========================================================================== */
 export function AuthModal({
   isOpen,
@@ -92,6 +92,7 @@ export function AuthModal({
   message,
   onLogin,
   onRegister,
+  onOpenPrivacy,
   onForgotPassword,
   onResetPassword,
   onNavigateAdmin,
@@ -100,6 +101,7 @@ export function AuthModal({
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
   const [error, setError] = useState('');
   const [statusNotice, setStatusNotice] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -147,6 +149,10 @@ export function AuthModal({
       }
       if (phone.trim() && !isValidUkPhone(phone)) {
         setError('Please enter a valid UK phone number, or leave it blank.');
+        return;
+      }
+      if (!acceptedPrivacy) {
+        setError('Please confirm that you accept our Privacy Policy to create an account.');
         return;
       }
       setIsLoading(true);
@@ -321,22 +327,24 @@ export function AuthModal({
             {mode === 'register' && (
               <>
                 <div className="form-group">
-                  <label className="form-label">Full Name / Contact Person *</label>
+                  <label className="form-label" htmlFor="auth-register-name">Full Name / Contact Person *</label>
                   <input
+                    id="auth-register-name"
                     type="text"
                     required
                     className="form-input"
-                    placeholder="e.g. Eleanor Vance"
+                    placeholder="e.g. Jane Smith"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Phone Number</label>
+                  <label className="form-label" htmlFor="auth-register-phone">Phone Number</label>
                   <input
+                    id="auth-register-phone"
                     type="tel"
                     className="form-input"
-                    placeholder="e.g. +44 20 8000 0000"
+                    placeholder="e.g. 07700 900123"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                   />
@@ -348,12 +356,13 @@ export function AuthModal({
             {(mode === 'login' || mode === 'register') && (
               <>
                 <div className="form-group">
-                  <label className="form-label">Email Address *</label>
+                  <label className="form-label" htmlFor="auth-email">Email Address *</label>
                   <input
+                    id="auth-email"
                     type="email"
                     required
                     className="form-input"
-                    placeholder="name@company.com"
+                    placeholder="name@company.co.uk"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                   />
@@ -361,7 +370,7 @@ export function AuthModal({
 
                 <div className="form-group">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <label className="form-label" style={{ margin: 0 }}>Password *</label>
+                    <label className="form-label" htmlFor="auth-password" style={{ margin: 0 }}>Password *</label>
                     {mode === 'login' && (
                       <button
                         type="button"
@@ -378,7 +387,10 @@ export function AuthModal({
                           fontSize: '0.8rem',
                           fontWeight: 700,
                           cursor: 'pointer',
-                          padding: 0,
+                          padding: '10px 6px',
+                          minHeight: '44px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
                           textDecoration: 'underline'
                         }}
                       >
@@ -387,6 +399,7 @@ export function AuthModal({
                     )}
                   </div>
                   <input
+                    id="auth-password"
                     type="password"
                     required
                     className="form-input"
@@ -395,18 +408,62 @@ export function AuthModal({
                     onChange={(e) => setPassword(e.target.value)}
                   />
                 </div>
+
+                {mode === 'register' && (
+                  <div className="form-group" style={{ marginBottom: '16px' }}>
+                    <label
+                      htmlFor="auth-privacy-consent"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        minHeight: '44px',
+                        fontSize: '0.83rem',
+                        color: 'var(--slate-dark)',
+                        lineHeight: 1.45,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        id="auth-privacy-consent"
+                        type="checkbox"
+                        required
+                        checked={acceptedPrivacy}
+                        onChange={(e) => setAcceptedPrivacy(e.target.checked)}
+                        style={{ width: '20px', height: '20px', minWidth: '20px', accentColor: '#1599AC', cursor: 'pointer' }}
+                      />
+                      <span>
+                        I have read and accept the{' '}
+                        <a
+                          href="/#privacy"
+                          onClick={(e) => {
+                            if (onOpenPrivacy) {
+                              e.preventDefault();
+                              onOpenPrivacy();
+                            }
+                          }}
+                          style={{ color: '#1599AC', fontWeight: 700, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}
+                        >
+                          Privacy Policy
+                        </a>
+                        {' '}regarding my personal account details. *
+                      </span>
+                    </label>
+                  </div>
+                )}
               </>
             )}
 
             {/* FORGOT PASSWORD FORM */}
             {mode === 'forgot' && (
               <div className="form-group">
-                <label className="form-label">Registered Account Email *</label>
+                <label className="form-label" htmlFor="auth-forgot-email">Registered Account Email *</label>
                 <input
+                  id="auth-forgot-email"
                   type="email"
                   required
                   className="form-input"
-                  placeholder="e.g. alex.vance@ventureoffices.co.uk"
+                  placeholder="e.g. name@company.co.uk"
                   value={forgotEmail || email}
                   onChange={(e) => setForgotEmail(e.target.value)}
                 />
@@ -417,8 +474,9 @@ export function AuthModal({
             {mode === 'reset' && (
               <>
                 <div className="form-group">
-                  <label className="form-label">Account Email</label>
+                  <label className="form-label" htmlFor="auth-reset-email">Account Email</label>
                   <input
+                    id="auth-reset-email"
                     type="email"
                     required
                     className="form-input"
@@ -428,8 +486,9 @@ export function AuthModal({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">6-Digit Security Verification Code *</label>
+                  <label className="form-label" htmlFor="auth-reset-code">6-Digit Security Verification Code *</label>
                   <input
+                    id="auth-reset-code"
                     type="text"
                     required
                     maxLength={10}
@@ -442,8 +501,9 @@ export function AuthModal({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">New Password (min 8 characters) *</label>
+                  <label className="form-label" htmlFor="auth-new-password">New Password (min 8 characters) *</label>
                   <input
+                    id="auth-new-password"
                     type="password"
                     required
                     className="form-input"
@@ -454,8 +514,9 @@ export function AuthModal({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Confirm New Password *</label>
+                  <label className="form-label" htmlFor="auth-confirm-password">Confirm New Password *</label>
                   <input
+                    id="auth-confirm-password"
                     type="password"
                     required
                     className="form-input"
@@ -1088,23 +1149,25 @@ export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSucc
                   {/* Confirmation Form */}
                   <form onSubmit={handleEspeesConfirm}>
                     <div className="form-group" style={{ marginBottom: '12px' }}>
-                      <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                      <label className="form-label" htmlFor="espees-sender" style={{ fontSize: '0.82rem' }}>
                         Your Espees Username / Sender Wallet (Optional)
                       </label>
                       <input
+                        id="espees-sender"
                         type="text"
                         className="form-input"
-                        placeholder="e.g. @john_espees"
+                        placeholder="e.g. @username"
                         value={espeesSender}
                         onChange={(e) => setEspeesSender(e.target.value)}
                       />
                     </div>
 
                     <div className="form-group" style={{ marginBottom: '16px' }}>
-                      <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                      <label className="form-label" htmlFor="espees-ref" style={{ fontSize: '0.82rem' }}>
                         Espees Transaction Reference / Payment Ref *
                       </label>
                       <input
+                        id="espees-ref"
                         type="text"
                         className="form-input"
                         placeholder="e.g. 61a28ca663b0f2e92297f110c99176c9"
@@ -1338,68 +1401,82 @@ export function BookingModal({
               {step === 1 && (
                 <div>
                   <div className="form-group">
-                    <label className="form-label">Select Cleaning Frequency</label>
-                    <div className="frequency-grid">
-                      <div
+                    <div className="form-label" id="booking-frequency-label">Select Cleaning Frequency</div>
+                    <div className="frequency-grid" role="group" aria-labelledby="booking-frequency-label">
+                      <button
+                        type="button"
+                        aria-pressed={frequency === 'one-off'}
                         className={`frequency-card-btn ${frequency === 'one-off' ? 'selected' : ''}`}
                         onClick={() => setFrequency('one-off')}
                       >
                         <div className="frequency-title">One-Off Clean</div>
                         <div className="frequency-discount">Standard Rate</div>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={frequency === 'weekly'}
                         className={`frequency-card-btn ${frequency === 'weekly' ? 'selected' : ''}`}
                         onClick={() => setFrequency('weekly')}
                       >
                         <div className="frequency-title">Weekly</div>
                         <div className="frequency-discount">Save 15%</div>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={frequency === 'fortnightly'}
                         className={`frequency-card-btn ${frequency === 'fortnightly' ? 'selected' : ''}`}
                         onClick={() => setFrequency('fortnightly')}
                       >
                         <div className="frequency-title">Fortnightly</div>
                         <div className="frequency-discount">Save 10%</div>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={frequency === 'monthly'}
                         className={`frequency-card-btn ${frequency === 'monthly' ? 'selected' : ''}`}
                         onClick={() => setFrequency('monthly')}
                       >
                         <div className="frequency-title">Monthly</div>
                         <div className="frequency-discount">Save 5%</div>
-                      </div>
+                      </button>
                     </div>
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">Facility / Property Scale</label>
-                    <div className="frequency-grid">
-                      <div
+                    <div className="form-label" id="booking-size-label">Facility / Property Scale</div>
+                    <div className="frequency-grid" role="group" aria-labelledby="booking-size-label">
+                      <button
+                        type="button"
+                        aria-pressed={propertySize === 'compact'}
                         className={`frequency-card-btn ${propertySize === 'compact' ? 'selected' : ''}`}
                         onClick={() => setPropertySize('compact')}
                       >
                         <div className="frequency-title">Compact Space</div>
                         <div className="frequency-discount">&lt;1,500 sq ft</div>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={propertySize === 'standard'}
                         className={`frequency-card-btn ${propertySize === 'standard' ? 'selected' : ''}`}
                         onClick={() => setPropertySize('standard')}
                       >
                         <div className="frequency-title">Standard Size</div>
                         <div className="frequency-discount">1,500–3,500 sq ft (+£40)</div>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
+                        aria-pressed={propertySize === 'large'}
                         className={`frequency-card-btn ${propertySize === 'large' ? 'selected' : ''}`}
                         onClick={() => setPropertySize('large')}
                       >
                         <div className="frequency-title">Large Complex</div>
                         <div className="frequency-discount">3,500+ sq ft (+£90)</div>
-                      </div>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1409,8 +1486,9 @@ export function BookingModal({
               {step === 2 && (
                 <div>
                   <div className="form-group">
-                    <label className="form-label">Select Date for Service</label>
+                    <label className="form-label" htmlFor="booking-date">Select Date for Service</label>
                     <input
+                      id="booking-date"
                       type="date"
                       className="form-input"
                       value={date}
@@ -1420,31 +1498,34 @@ export function BookingModal({
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">Preferred Arrival Window</label>
+                    <div className="form-label">Preferred Arrival Window</div>
                     <div className="slot-selection-grid">
-                      <div
+                      <button
+                        type="button"
                         className={`slot-choice-btn ${timeSlot === 'morning' ? 'selected' : ''}`}
                         onClick={() => setTimeSlot('morning')}
                       >
                         ☀️ Morning<br />
                         <span style={{ fontSize: '0.72rem', opacity: 0.8 }}>08:00 – 12:00</span>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
                         className={`slot-choice-btn ${timeSlot === 'afternoon' ? 'selected' : ''}`}
                         onClick={() => setTimeSlot('afternoon')}
                       >
                         ⛅ Afternoon<br />
                         <span style={{ fontSize: '0.72rem', opacity: 0.8 }}>12:00 – 16:00</span>
-                      </div>
+                      </button>
 
-                      <div
+                      <button
+                        type="button"
                         className={`slot-choice-btn ${timeSlot === 'evening' ? 'selected' : ''}`}
                         onClick={() => setTimeSlot('evening')}
                       >
                         🌙 Evening Shift<br />
                         <span style={{ fontSize: '0.72rem', opacity: 0.8 }}>18:00 – 22:00</span>
-                      </div>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -1455,24 +1536,26 @@ export function BookingModal({
                 <div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div className="form-group">
-                      <label className="form-label">Full Name *</label>
+                      <label className="form-label" htmlFor="booking-client-name">Full Name *</label>
                       <input
+                        id="booking-client-name"
                         type="text"
                         className="form-input"
                         value={clientName}
                         onChange={(e) => setClientName(e.target.value)}
-                        placeholder="e.g. Alexander Thorne"
+                        placeholder="e.g. Jane Smith"
                         required
                       />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">Email Address *</label>
+                      <label className="form-label" htmlFor="booking-client-email">Email Address *</label>
                       <input
+                        id="booking-client-email"
                         type="email"
                         className="form-input"
                         value={clientEmail}
                         onChange={(e) => setClientEmail(e.target.value)}
-                        placeholder="e.g. alexander@example.com"
+                        placeholder="e.g. name@company.co.uk"
                         required
                       />
                     </div>
@@ -1480,8 +1563,9 @@ export function BookingModal({
 
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                     <div className="form-group">
-                      <label className="form-label">UK Phone Number *</label>
+                      <label className="form-label" htmlFor="booking-phone">UK Phone Number *</label>
                       <input
+                        id="booking-phone"
                         type="tel"
                         className="form-input"
                         value={phone}
@@ -1492,8 +1576,9 @@ export function BookingModal({
                       />
                     </div>
                     <div className="form-group">
-                      <label className="form-label">Postcode *</label>
+                      <label className="form-label" htmlFor="booking-postcode">Postcode *</label>
                       <input
+                        id="booking-postcode"
                         type="text"
                         className="form-input"
                         value={postcode}
@@ -1505,26 +1590,28 @@ export function BookingModal({
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">UK Street Address *</label>
+                    <label className="form-label" htmlFor="booking-address">UK Street Address *</label>
                     <input
+                      id="booking-address"
                       type="text"
                       className="form-input"
                       value={address}
                       onChange={(e) => setAddress(e.target.value)}
-                      placeholder="e.g. 14 Berkeley Square, London"
+                      placeholder="e.g. 10 High Street, London"
                       required
                     />
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">Cleaning Requirements &amp; Access Notes</label>
+                    <label className="form-label" htmlFor="booking-notes">Cleaning Requirements &amp; Access Notes</label>
                     <textarea
+                      id="booking-notes"
                       rows={3}
                       className="form-input"
                       style={{ resize: 'none' }}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="e.g. Deep clean kitchen and bathrooms, key safe code 4892, pet on premises."
+                      placeholder="e.g. Deep clean kitchen and bathrooms, key safe instructions, or access notes."
                     />
                   </div>
                 </div>
@@ -2528,10 +2615,11 @@ export function MyBookingsModal({
               </div>
 
               <div className="form-group" style={{ marginBottom: '18px' }}>
-                <label className="form-label" style={{ fontSize: '0.82rem' }}>
+                <label className="form-label" htmlFor="feedback-comment" style={{ fontSize: '0.82rem' }}>
                   Comments or Suggestions (Optional)
                 </label>
                 <textarea
+                  id="feedback-comment"
                   className="form-textarea"
                   rows={3}
                   placeholder="Share details on the clean, punctuality, or attention to detail..."

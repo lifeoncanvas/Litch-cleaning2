@@ -19,7 +19,6 @@ export const COMPANY_DETAILS = {
   vatNumber: '[VAT number — or remove if not VAT registered]',
   icoNumber: '[ICO registration number]',
   email: 'info@lichtmarketinglimited.org',
-  phone: '[Phone number]',
   website: 'https://lichtmarketinglimited.org',
   hostingProvider: '[Website hosting provider]',
 };
@@ -48,7 +47,7 @@ export const PRIVACY_POLICY = {
       title: '1. Who we are',
       body: [
         `${C.legalName} (trading as ${C.tradingName}) is the "controller" of your personal information. We are registered in England and Wales under company number ${C.companyNumber}, with our registered office at ${C.registeredOffice}. Our ICO registration number is ${C.icoNumber}.`,
-        `If you have any questions about this policy or your information, email ${C.email} or call ${C.phone}.`,
+        `If you have any questions about this policy or your information, email ${C.email}.`,
       ],
     },
     {

@@ -7,7 +7,7 @@
 
 /**
  * Primary cleaning services offered by Licht Marketing.
- * Includes rates, pricing tiers, badges, and high-resolution Unsplash photo references.
+ * Includes rates, pricing tiers, badges, and self-hosted photography.
  */
 export const SERVICES_DATA = [
   {
@@ -18,7 +18,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Small office or initial cleaning visit',
     desc: 'Small office or initial cleaning visit. Daily and scheduled cleaning for modern workplaces, corporate boardrooms, and commercial facilities.',
     price: 180,
-    img: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/office-cleaning.jpg',
   },
   {
     id: 'residential',
@@ -28,7 +28,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Small property or minimum booking',
     desc: 'Small property or minimum booking. Bespoke domestic housekeeping for spotless living spaces, luxury kitchens, and revitalised bathrooms.',
     price: 95,
-    img: 'https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/home-cleaning.jpg',
   },
   {
     id: 'commercial',
@@ -38,7 +38,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Small retail or commercial premises',
     desc: 'Small retail or commercial premises. High-standard cleaning for luxury retail showrooms, commercial premises, and customer venues.',
     price: 150,
-    img: 'https://images.unsplash.com/photo-1628177142898-93e36e4e3a50?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/commercial-cleaning.jpg',
   },
   {
     id: 'care',
@@ -48,7 +48,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Subject to site assessment and cleaning requirements',
     desc: 'Subject to site assessment and cleaning requirements. Specialist hygiene regimes adhering to rigorous UK infection control and sanitisation standards.',
     price: 220,
-    img: 'https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/care-cleaning.jpg',
   },
   {
     id: 'deep-clean',
@@ -58,7 +58,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Based on area and type of specialist cleaning',
     desc: 'Based on area and type of specialist cleaning. Intensive restorative cleaning for carpets, upholstery, tile grout, and hard surfaces.',
     price: 240,
-    img: 'https://images.unsplash.com/photo-1563453392212-326f5e854473?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/deep-cleaning.jpg',
   },
   {
     id: 'contract',
@@ -68,7 +68,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Starting contract price; specify the billing period',
     desc: 'Starting contract price; specify the billing period. Scheduled commercial contracts with dedicated supervisors, key account managers, and digital audit logs.',
     price: 360,
-    img: 'https://images.unsplash.com/photo-1581579186913-45ac3e6efe93?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/contract-cleaning.jpg',
   },
   {
     id: 'end-of-tenancy',
@@ -78,7 +78,7 @@ export const SERVICES_DATA = [
     pricingNote: 'Small property; size and add-ons affect price',
     desc: 'Small property; size and add-ons affect price. Comprehensive inventory-standard cleans designed to pass landlord inspections and guarantee deposit returns.',
     price: 195,
-    img: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=1000&q=80',
+    img: '/images/tenancy-cleaning.jpg',
   },
   {
     id: 'post-build',
@@ -99,27 +99,27 @@ export const SECTORS_DATA = [
   {
     name: 'Private Homes',
     tag: 'Residential',
-    img: 'https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&w=800&q=80',
+    img: '/images/home-cleaning.jpg',
   },
   {
     name: 'Corporate Offices',
     tag: 'Workplaces',
-    img: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80',
+    img: '/images/office-cleaning.jpg',
   },
   {
     name: 'Care & Supported Living',
     tag: 'Healthcare',
-    img: 'https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=800&q=80',
+    img: '/images/care-cleaning.jpg',
   },
   {
     name: 'Retail & Showrooms',
     tag: 'Commercial',
-    img: 'https://images.unsplash.com/photo-1628177142898-93e36e4e3a50?auto=format&fit=crop&w=800&q=80',
+    img: '/images/commercial-cleaning.jpg',
   },
   {
     name: 'Property Management',
     tag: 'Estates',
-    img: 'https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=800&q=80',
+    img: '/images/tenancy-cleaning.jpg',
   },
   {
     name: 'Industrial & Warehouses',
@@ -129,11 +129,11 @@ export const SECTORS_DATA = [
   {
     name: 'Construction & Refurb',
     tag: 'Post-Build',
-    img: 'https://images.unsplash.com/photo-1581579186913-45ac3e6efe93?auto=format&fit=crop&w=800&q=80',
+    img: '/images/contract-cleaning.jpg',
   },
   {
     name: 'Venues & Events',
     tag: 'Hospitality',
-    img: 'https://images.unsplash.com/photo-1585421514284-efb74c2b69ba?auto=format&fit=crop&w=800&q=80',
+    img: '/images/events-cleaning.jpg',
   },
 ];

@@ -13,6 +13,7 @@ RestartSec=10
 Environment="SPRING_PROFILES_ACTIVE=prod"
 Environment="SERVER_PORT=8081"
 Environment="APP_CLIENT_URL=https://lichtmarketinglimited.org"
+Environment="APP_CORS_ALLOWED_ORIGINS=https://lichtmarketinglimited.org,https://www.lichtmarketinglimited.org"
 
 # Log handling
 StandardOutput=journal

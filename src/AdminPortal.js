@@ -23,7 +23,7 @@ const INITIAL_USERS = [
     email: 'sharonshelke1@gmail.com',
     role: 'ROLE_ADMIN',
     company: 'Licht Marketing Limited',
-    phone: '+44 20 8000 8899',
+    phone: '',
     joined: 'Primary Owner',
   },
 ];
@@ -50,27 +50,16 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
   // Backend Health & Inbound Quotes State
   const [backendStatus, setBackendStatus] = useState({ online: false, port: 8081 });
   const [quotes, setQuotes] = useState([]);
-  const [operatives, setOperatives] = useState([
-    { id: 'OP-101', name: 'Sarah Jenkins', role: 'Commercial Specialist', phone: '+44 7911 123456', status: 'available' },
-    { id: 'OP-102', name: 'Marcus Davies', role: 'Deep Clean Lead', phone: '+44 7911 654321', status: 'available' },
-    { id: 'OP-103', name: 'Elena Rostova', role: 'Domestic Specialist', phone: '+44 7911 789012', status: 'available' },
-    { id: 'OP-104', name: 'David Adeleke', role: 'Surface Technician', phone: '+44 7911 345678', status: 'available' },
-  ]);
+  const [operatives, setOperatives] = useState([]);
 
   // Tab State: Simplified to 3 core tabs (orders, quotes, users)
   const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'quotes' | 'users'
 
-  // Data State - Purges mock dummy data on load
+  // Data State
   const [bookings, setBookings] = useState(() => {
     try {
       const stored = localStorage.getItem('licht_bookings');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        const cleaned = parsed.filter(b => !['LICHT-BK-9182', 'LICHT-BK-8431', 'LICHT-BK-7219'].includes(b.id));
-        localStorage.setItem('licht_bookings', JSON.stringify(cleaned));
-        return cleaned;
-      }
-      return [];
+      return stored ? JSON.parse(stored) : [];
     } catch (e) {
       return [];
     }
@@ -81,11 +70,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
       const stored = localStorage.getItem('licht_admin_users');
       if (stored) {
         const parsed = JSON.parse(stored);
-        const cleaned = parsed.filter(u =>
-          !['usr_1', 'usr_2', 'usr_3', 'usr_4', 'usr_5'].includes(u.id) &&
-          !['alex.vance@ventureoffices.co.uk', 's.sterling@pentacapital.co.uk', 'julian.montgomery@chelsea-estates.co.uk', 'clara.oswald@tardis-solutions.co.uk', 'admin@lichtmarketinglimited.org'].includes(u.email)
-        );
-        if (cleaned.length > 0) return cleaned;
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       }
       localStorage.setItem('licht_admin_users', JSON.stringify(INITIAL_USERS));
       return INITIAL_USERS;
@@ -232,7 +217,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
       address: newBookingForm.address,
       notes: newBookingForm.notes || 'Administrative booking.',
       clientName: newBookingForm.clientName,
-      clientEmail: newBookingForm.clientEmail || 'client@lichtmarketinglimited.org',
+      clientEmail: (newBookingForm.clientEmail || '').trim(),
       createdAt: new Date().toLocaleDateString('en-GB'),
       status: 'Confirmed & Scheduled (Paid)',
     };
@@ -589,20 +574,22 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
 
           <form onSubmit={handleAdminLogin}>
             <div className="admin-form-group">
-              <label className="admin-form-label">Admin Email</label>
+              <label className="admin-form-label" htmlFor="admin-login-email">Admin Email</label>
               <input
+                id="admin-login-email"
                 type="email"
                 required
                 className="admin-form-input"
-                placeholder="admin@lichtmarketinglimited.org"
+                placeholder="name@company.co.uk"
                 value={adminEmail}
                 onChange={(e) => setAdminEmail(e.target.value)}
               />
             </div>
 
             <div className="admin-form-group">
-              <label className="admin-form-label">Password</label>
+              <label className="admin-form-label" htmlFor="admin-login-password">Password</label>
               <input
+                id="admin-login-password"
                 type="password"
                 required
                 className="admin-form-input"
@@ -797,6 +784,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
 
                 <input
                   type="text"
+                  aria-label="Search bookings"
                   placeholder="Search order ref, client, or address..."
                   className="admin-search-input"
                   value={searchQuery}
@@ -804,6 +792,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                 />
 
                 <select
+                  aria-label="Filter bookings by status"
                   className="admin-filter-select"
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value)}
@@ -987,10 +976,13 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                                   <div style={{ fontWeight: 700, color: '#0f766e', fontSize: '0.8rem' }}>
                                     👤 {b.assignedCleaner}
                                   </div>
-                                  <div style={{ fontSize: '0.7rem', color: 'var(--slate-mid)' }}>
-                                    {b.assignedCleanerPhone || '+44 7911 123456'}
-                                  </div>
+                                  {b.assignedCleanerPhone && (
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--slate-mid)' }}>
+                                      {b.assignedCleanerPhone}
+                                    </div>
+                                  )}
                                   <select
+                                    aria-label={`Change assigned cleaner for ${b.id}`}
                                     value={b.assignedCleaner}
                                     onChange={(e) => handleAssignCleaner(b.id, e.target.value)}
                                     style={{
@@ -1013,6 +1005,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                                 </div>
                               ) : (
                                 <select
+                                  aria-label={`Assign cleaner for ${b.id}`}
                                   value=""
                                   onChange={(e) => handleAssignCleaner(b.id, e.target.value)}
                                   style={{
@@ -1069,6 +1062,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                             </td>
                             <td>
                               <select
+                                aria-label={`Update status for ${b.id}`}
                                 value={b.status}
                                 onChange={(e) => handleUpdateBookingStatus(b.id, e.target.value)}
                                 style={{
@@ -1322,6 +1316,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
 
                 <input
                   type="text"
+                  aria-label="Search users"
                   placeholder="Search users by name, email, or company..."
                   className="admin-search-input"
                   value={userSearchQuery}
@@ -1329,6 +1324,7 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                 />
 
                 <select
+                  aria-label="Filter users by role"
                   className="admin-filter-select"
                   value={userRoleFilter}
                   onChange={(e) => setUserRoleFilter(e.target.value)}
@@ -1507,22 +1503,24 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
             <form onSubmit={handleCreateBookingSubmit}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Client Name *</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-client-name">Client Name *</label>
                   <input
+                    id="admin-bk-client-name"
                     type="text"
                     required
                     className="admin-form-input"
-                    placeholder="e.g. John Smith"
+                    placeholder="e.g. Jane Smith"
                     value={newBookingForm.clientName}
                     onChange={(e) => setNewBookingForm({ ...newBookingForm, clientName: e.target.value })}
                   />
                 </div>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Client Email</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-client-email">Client Email</label>
                   <input
+                    id="admin-bk-client-email"
                     type="email"
                     className="admin-form-input"
-                    placeholder="client@example.com"
+                    placeholder="name@company.co.uk"
                     value={newBookingForm.clientEmail}
                     onChange={(e) => setNewBookingForm({ ...newBookingForm, clientEmail: e.target.value })}
                   />
@@ -1531,8 +1529,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Service Type</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-service">Service Type</label>
                   <select
+                    id="admin-bk-service"
                     className="admin-form-input"
                     value={newBookingForm.serviceName}
                     onChange={(e) => {
@@ -1566,8 +1565,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                 </div>
 
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Frequency</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-frequency">Frequency</label>
                   <select
+                    id="admin-bk-frequency"
                     className="admin-form-input"
                     value={newBookingForm.frequency}
                     onChange={(e) => setNewBookingForm({ ...newBookingForm, frequency: e.target.value })}
@@ -1582,8 +1582,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Scheduled Date</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-date">Scheduled Date</label>
                   <input
+                    id="admin-bk-date"
                     type="date"
                     required
                     className="admin-form-input"
@@ -1592,8 +1593,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                   />
                 </div>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Time Slot</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-timeslot">Time Slot</label>
                   <select
+                    id="admin-bk-timeslot"
                     className="admin-form-input"
                     value={newBookingForm.timeSlot}
                     onChange={(e) => setNewBookingForm({ ...newBookingForm, timeSlot: e.target.value })}
@@ -1606,8 +1608,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-form-label">Service Address *</label>
+                <label className="admin-form-label" htmlFor="admin-bk-address">Service Address *</label>
                 <input
+                  id="admin-bk-address"
                   type="text"
                   required
                   className="admin-form-input"
@@ -1619,8 +1622,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Price (£ inc. VAT)</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-price">Price (£ inc. VAT)</label>
                   <input
+                    id="admin-bk-price"
                     type="number"
                     required
                     className="admin-form-input"
@@ -1629,8 +1633,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
                   />
                 </div>
                 <div className="admin-form-group">
-                  <label className="admin-form-label">Payment Method</label>
+                  <label className="admin-form-label" htmlFor="admin-bk-payment">Payment Method</label>
                   <select
+                    id="admin-bk-payment"
                     className="admin-form-input"
                     value={newBookingForm.paymentMethod}
                     onChange={(e) => setNewBookingForm({ ...newBookingForm, paymentMethod: e.target.value })}
@@ -1685,8 +1690,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-form-label">User Email Address *</label>
+                <label className="admin-form-label" htmlFor="admin-grant-email">User Email Address *</label>
                 <input
+                  id="admin-grant-email"
                   type="email"
                   required
                   className="admin-form-input"
@@ -1697,8 +1703,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-form-label">Full Name</label>
+                <label className="admin-form-label" htmlFor="admin-grant-name">Full Name</label>
                 <input
+                  id="admin-grant-name"
                   type="text"
                   className="admin-form-input"
                   placeholder="e.g. Operations Manager"
@@ -1708,8 +1715,9 @@ export default function AdminPortal({ onExit, onBookingUpdate }) {
               </div>
 
               <div className="admin-form-group">
-                <label className="admin-form-label">Department / Company</label>
+                <label className="admin-form-label" htmlFor="admin-grant-company">Department / Company</label>
                 <input
+                  id="admin-grant-company"
                   type="text"
                   className="admin-form-input"
                   placeholder="Licht Operations Management"

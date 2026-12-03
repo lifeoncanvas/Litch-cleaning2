@@ -1018,7 +1018,7 @@ export default function App() {
               <div className="editorial-tri-cards">
                 <div className="editorial-tri-card">
                   <img
-                    src="https://images.unsplash.com/photo-1628177142898-93e36e4e3a50?auto=format&fit=crop&w=1000&q=80"
+                    src="/images/commercial-cleaning.jpg"
                     alt="Professional cleaner maintaining commercial glass partitions"
                     className="tri-card-img"
                   />
@@ -1031,7 +1031,7 @@ export default function App() {
 
                 <div className="editorial-tri-card">
                   <img
-                    src="https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=80"
+                    src="/images/office-cleaning.jpg"
                     alt="Cleaner in uniform sanitising corporate desks and office surfaces"
                     className="tri-card-img"
                   />
@@ -1044,7 +1044,7 @@ export default function App() {
 
                 <div className="editorial-tri-card">
                   <img
-                    src="https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&w=1000&q=80"
+                    src="/images/home-cleaning.jpg"
                     alt="Domestic cleaner in apron mopping modern residential floor"
                     className="tri-card-img"
                   />
@@ -1077,7 +1077,7 @@ export default function App() {
                 {/* Card 1: Corporate Vacuuming & Surface Care */}
                 <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[0])} style={{ cursor: 'pointer' }}>
                   <img
-                    src="https://images.unsplash.com/photo-1581579186913-45ac3e6efe93?auto=format&fit=crop&w=800&q=80"
+                    src="/images/contract-cleaning.jpg"
                     alt="Cleaner vacuuming modern corporate office floor"
                     className="dark-card-bg-img"
                   />
@@ -1096,7 +1096,7 @@ export default function App() {
                 {/* Card 2: Residential Kitchen & Living Clean */}
                 <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[1])} style={{ cursor: 'pointer' }}>
                   <img
-                    src="https://images.unsplash.com/photo-1585421514738-01798e348b17?auto=format&fit=crop&w=800&q=80"
+                    src="/images/kitchen-cleaning.jpg"
                     alt="Cleaner wiping down modern kitchen surfaces"
                     className="dark-card-bg-img"
                   />
@@ -1115,7 +1115,7 @@ export default function App() {
                 {/* Card 3: Care Living Infection Control */}
                 <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[3])} style={{ cursor: 'pointer' }}>
                   <img
-                    src="https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=800&q=80"
+                    src="/images/care-cleaning.jpg"
                     alt="Healthcare cleaner in gloves disinfecting touchpoints"
                     className="dark-card-bg-img"
                   />
@@ -1302,7 +1302,7 @@ export default function App() {
                 </div>
                 <div className="feature-panel-media">
                   <img
-                    src="https://images.unsplash.com/photo-1585421514738-01798e348b17?auto=format&fit=crop&w=1000&q=80"
+                    src="/images/kitchen-cleaning.jpg"
                     alt="Professional cleaner spraying and wiping residential kitchen surfaces"
                     className="feature-panel-img"
                   />
@@ -1452,7 +1452,7 @@ export default function App() {
                             name="name"
                             maxLength={80}
                             required
-                            placeholder="e.g. Alexander Thorne"
+                            placeholder="e.g. Jane Smith"
                             className="form-input"
                             value={formData.name}
                             onChange={handleInputChange}
@@ -1486,7 +1486,7 @@ export default function App() {
                             name="email"
                             maxLength={120}
                             required
-                            placeholder="e.g. alexander@example.com"
+                            placeholder="e.g. name@company.co.uk"
                             className="form-input"
                             value={formData.email}
                             onChange={handleInputChange}
@@ -1501,7 +1501,7 @@ export default function App() {
                             name="phone"
                             maxLength={20}
                             required
-                            placeholder="e.g. +44 20 8000 0000"
+                            placeholder="e.g. 07700 900123"
                             className="form-input"
                             value={formData.phone}
                             onChange={handleInputChange}
@@ -1709,15 +1709,13 @@ export default function App() {
               <ul className="footer-links-list">
                 <li style={{ color: 'white', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+                    <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
+                    <polyline points="22,6 12,13 2,6" />
                   </svg>
-                  020 8000 0000
-                </li>
-                <li style={{ color: 'rgba(255,255,255,0.85)' }}>
-                  <a href="mailto:info@lichtmarketinglimited.org" style={{ color: 'inherit', textDecoration: 'none' }}>info@lichtmarketinglimited.org</a>
+                  <a href="mailto:info@lichtmarketinglimited.org" className="footer-link-item" style={{ color: 'inherit', textDecoration: 'none' }}>info@lichtmarketinglimited.org</a>
                 </li>
                 <li style={{ color: 'rgba(255,255,255,0.7)', fontSize: '0.8rem' }}>
-                  <a href="https://lichtmarketinglimited.org" target="_blank" rel="noreferrer" style={{ color: 'var(--teal)', textDecoration: 'none' }}>lichtmarketinglimited.org</a>
+                  <a href="https://lichtmarketinglimited.org" target="_blank" rel="noreferrer" className="footer-link-item" style={{ color: 'var(--teal)', textDecoration: 'none' }}>lichtmarketinglimited.org</a>
                 </li>
                 <li style={{ marginTop: '10px', fontSize: '0.78rem', color: 'rgba(255,255,255,0.6)' }}>
                   Monday – Friday: 07:00 – 20:00<br />
@@ -1748,7 +1746,7 @@ export default function App() {
         onClose={() => setToastMessage(null)}
       />
 
-      {/* ── AUTHENTICATION MODAL (LOGIN / SIGN UP / QUICK DEMO) ── */}
+      {/* ── AUTHENTICATION MODAL (LOGIN / REGISTER / PASSWORD RESET) ── */}
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => {
@@ -1760,6 +1758,11 @@ export default function App() {
         message={authMessage}
         onLogin={handleLogin}
         onRegister={handleRegister}
+        onOpenPrivacy={() => {
+          setAuthModalOpen(false);
+          setPendingAction(null);
+          navigateTo('privacy');
+        }}
         onNavigateAdmin={() => {
           setAuthModalOpen(false);
           navigateTo('admin');

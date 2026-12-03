@@ -72,7 +72,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
               >
                 <div className="ref-item-left">
                   <img
-                    src="https://images.unsplash.com/photo-1527515637462-cff94eecc1ac?auto=format&fit=crop&w=400&q=80"
+                    src="/images/home-cleaning.jpg"
                     alt="Residential Housekeeping"
                     className="ref-item-thumb"
                   />
@@ -99,7 +99,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
               >
                 <div className="ref-item-left">
                   <img
-                    src="https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?auto=format&fit=crop&w=400&q=80"
+                    src="/images/care-cleaning.jpg"
                     alt="Care & Supported Living"
                     className="ref-item-thumb"
                   />
@@ -125,7 +125,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
           <div className="about-ref-hero-right">
             <div className="about-ref-portrait-card">
               <img
-                src="https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1200&q=80"
+                src="/images/office-cleaning.jpg"
                 alt="Uniformed professional cleaner inspecting pristine corporate desk"
                 className="ref-portrait-img"
               />
@@ -216,7 +216,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
           <div className="mosaic-top-grid">
             <div className="mosaic-card mosaic-tall-card">
               <img
-                src="https://images.unsplash.com/photo-1628177142898-93e36e4e3a50?auto=format&fit=crop&w=800&q=80"
+                src="/images/commercial-cleaning.jpg"
                 alt="Commercial glass cleaning in high-rise reception"
                 className="mosaic-img"
               />
@@ -229,7 +229,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
 
             <div className="mosaic-card mosaic-tall-card">
               <img
-                src="https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=800&q=80"
+                src="/images/office-cleaning.jpg"
                 alt="Corporate desk touchpoint sanitisation"
                 className="mosaic-img"
               />
@@ -243,7 +243,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
             <div className="mosaic-stacked-col">
               <div className="mosaic-card mosaic-short-card">
                 <img
-                  src="https://images.unsplash.com/photo-1581579186913-45ac3e6efe93?auto=format&fit=crop&w=800&q=80"
+                  src="/images/contract-cleaning.jpg"
                   alt="Industrial carpet vacuuming"
                   className="mosaic-img"
                 />
@@ -256,7 +256,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
 
               <div className="mosaic-card mosaic-short-card">
                 <img
-                  src="https://images.unsplash.com/photo-1585421514738-01798e348b17?auto=format&fit=crop&w=800&q=80"
+                  src="/images/kitchen-cleaning.jpg"
                   alt="Kitchen counter disinfection"
                   className="mosaic-img"
                 />
@@ -273,7 +273,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
           <div className="mosaic-bottom-grid">
             <div className="mosaic-card mosaic-bottom-card">
               <img
-                src="https://images.unsplash.com/photo-1563453392212-326f5e854473?auto=format&fit=crop&w=800&q=80"
+                src="/images/deep-cleaning.jpg"
                 alt="Deep washroom tile cleaning"
                 className="mosaic-img"
               />
@@ -332,7 +332,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
             <div className="circular-hl-center">
               <div className="circular-photo-wrapper">
                 <img
-                  src="https://images.unsplash.com/photo-1584622650111-993a426fbf0a?auto=format&fit=crop&w=600&q=80"
+                  src="/images/tenancy-cleaning.jpg"
                   alt="Detailed cleaning inspection in progress"
                   className="circular-photo-img"
                 />

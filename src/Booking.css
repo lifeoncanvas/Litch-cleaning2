@@ -29,6 +29,11 @@
   color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   font-size: 1.1rem;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 4px;
 }
 
@@ -117,8 +122,10 @@
 }
 
 .licht-modal-close-btn {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 50%;
   border: 1px solid var(--border-medium);
   background: var(--bg-offwhite);
@@ -168,6 +175,7 @@
   flex: 1;
   border: none;
   background: none;
+  min-height: 44px;
   padding: 10px 16px;
   border-radius: var(--radius-pill);
   font-size: 0.84rem;
@@ -311,6 +319,7 @@
   background: var(--navy);
   color: #ffffff;
   border: none;
+  min-height: 44px;
   font-size: 0.82rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -334,6 +343,7 @@
   background: var(--bg-slate);
   color: var(--navy);
   border: 1px solid var(--border-medium);
+  min-height: 44px;
   font-size: 0.8rem;
   font-weight: 700;
   padding: 10px 14px;
@@ -341,6 +351,9 @@
   cursor: pointer;
   transition: all 0.2s ease;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .service-cart-btn:hover {
@@ -639,6 +652,11 @@
   border: none;
   color: var(--slate-mid);
   cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 6px;
   font-size: 1rem;
   transition: color 0.2s;
