@@ -207,6 +207,17 @@ export const apiFetchQuotes = () => request('/quotes', { context: 'Load quotes' 
 export const apiFetchOperatives = () => request('/operatives', { context: 'Load operatives' });
 export const apiUpdateOperativeStatus = (id, status) =>
   request(`/operatives/${encodeURIComponent(id)}/status`, { method: 'PUT', body: { status }, context: 'Update operative' });
+/* Inventory (admin only) */
+export const apiFetchInventory = () => request('/inventory', { context: 'Load inventory' });
+export const apiCreateInventoryItem = (item) =>
+  request('/inventory', { method: 'POST', body: item, context: 'Add item' });
+export const apiUpdateInventoryItem = (id, item) =>
+  request(`/inventory/${encodeURIComponent(id)}`, { method: 'PUT', body: item, context: 'Update item' });
+export const apiAdjustInventoryStock = (id, delta) =>
+  request(`/inventory/${encodeURIComponent(id)}/adjust`, { method: 'PATCH', body: { delta }, context: 'Adjust stock' });
+export const apiDeleteInventoryItem = (id) =>
+  request(`/inventory/${encodeURIComponent(id)}`, { method: 'DELETE', context: 'Delete item' });
+
 export const apiFetchFleet = () => request('/fleet', { context: 'Load fleet' });
 export const apiUpdateFleetStatus = (id, status) =>
   request(`/fleet/${encodeURIComponent(id)}/status`, { method: 'PUT', body: { status }, context: 'Update fleet' });

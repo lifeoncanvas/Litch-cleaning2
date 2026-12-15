@@ -11,32 +11,32 @@ export const VALUES_DATA = [
   {
     num: '01',
     title: 'Professionalism',
-    text: 'Trained, uniformed, and courteous staff delivering meticulous cleaning with consistent care and precision.',
+    text: 'Trained, uniformed and courteous staff.',
   },
   {
     num: '02',
     title: 'Reliability',
-    text: 'Prompt attendance, dependable scheduling, and guaranteed replacement coverage so your spaces remain spotless.',
+    text: 'On time, every time, with cover guaranteed.',
   },
   {
     num: '03',
     title: 'Uncompromising Quality',
-    text: 'Strict quality control checklists, supervisor audits, and hospital-grade products ensuring exceptional hygiene.',
+    text: 'Checklists, supervisor audits and pro-grade products.',
   },
   {
     num: '04',
     title: 'Total Integrity',
-    text: 'Transparent quotations, clear service agreements, and ethical operations with fully vetted personnel.',
+    text: 'Clear pricing and fully vetted staff.',
   },
   {
     num: '05',
     title: 'Genuine Care',
-    text: 'We treat every home and workplace with deep respect, using eco-safe solutions that safeguard health.',
+    text: 'Respect for your space, with eco-safe products.',
   },
   {
     num: '06',
     title: 'Agile Flexibility',
-    text: 'Custom cleaning plans adapted to your schedule — early mornings, evenings, weekends, or daily routines.',
+    text: 'Mornings, evenings or weekends: we fit your schedule.',
   },
 ];
 
@@ -47,27 +47,27 @@ export const PROCESS_DATA = [
   {
     step: '01',
     title: 'Consultation',
-    desc: 'We discuss your specific space, goals, schedule requirements, and key priorities.',
+    desc: 'We learn about your space and needs.',
   },
   {
     step: '02',
     title: 'Site Assessment',
-    desc: 'In-person or virtual survey to examine floor areas, surfaces, and specialised equipment needs.',
+    desc: 'A quick in-person or virtual survey.',
   },
   {
     step: '03',
     title: 'Tailored Plan',
-    desc: 'Clear scope of work, transparent pricing structure, and agreed cleaning schedule.',
+    desc: 'Clear scope, price and schedule.',
   },
   {
     step: '04',
     title: 'Expert Execution',
-    desc: 'Our trained, vetted cleaners execute the plan using professional methods and equipment.',
+    desc: 'Vetted cleaners do the work.',
   },
   {
     step: '05',
     title: 'Quality Assurance',
-    desc: 'Systematic inspection and ongoing feedback loops to guarantee standards are consistently met.',
+    desc: 'Regular checks keep standards high.',
   },
 ];
 
@@ -76,19 +76,19 @@ export const PROCESS_DATA = [
  */
 export const TESTIMONIALS_DATA = [
   {
-    quote: "Licht Marketing has transformed our corporate headquarters. The attention to detail in our meeting rooms and glass partitions is exemplary. They are reliable, discreet, and professional.",
+    quote: "Exemplary attention to detail across our headquarters. Reliable, discreet and professional.",
     name: "Marcus Vance",
     role: "Facilities Director",
     company: "Apex Capital Partners",
   },
   {
-    quote: "We use Licht Marketing for regular home cleaning and their cleaners are always punctual, thorough, and trustworthy. Coming back to a spotless home has made a world of difference.",
+    quote: "Always punctual, thorough and trustworthy. Coming home to a spotless house makes all the difference.",
     name: "Eleanor Wright",
     role: "Homeowner",
     company: "Kensington Residence",
   },
   {
-    quote: "In care environments, infection control is paramount. Licht Marketing's staff adhere strictly to hygiene protocols with genuine compassion and consistency.",
+    quote: "Strict hygiene protocols, delivered with real care and consistency.",
     name: "Dr. Sarah Jenkins",
     role: "Operations Manager",
     company: "Haven Care Facilities",
