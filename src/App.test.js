@@ -35,7 +35,7 @@ test('C3: a rejected login does NOT create a session or open admin', async () =>
   fireEvent.change(dialog.querySelector('input[type="password"]'), { target: { value: 'wrong-password' } });
   fireEvent.submit(dialog.querySelector('form'));
 
-  await waitFor(() => expect(within(dialog).getByText(/failed|incorrect|could not/i)).toBeInTheDocument());
+  await waitFor(() => expect(within(dialog).getByText(/failed|incorrect|could not|unavailable|didn.t work/i)).toBeInTheDocument());
   expect(localStorage.getItem('licht_user')).toBeNull();
   expect(localStorage.getItem('licht_admin_auth')).toBeNull();
   expect(screen.queryByText(/Admin Portal/i)).not.toBeInTheDocument();

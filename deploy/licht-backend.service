@@ -1,21 +1,36 @@
 [Unit]
 Description=Licht Marketing Limited - Housing Cleaning Backend API
-After=syslog.target network.target mysql.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
-User=root
-WorkingDirectory=/var/www/lichtmarketinglimited.org/backend
-ExecStart=/usr/bin/java -Xms256m -Xmx512m -jar /var/www/lichtmarketinglimited.org/backend/housing-cleaning-backend-1.0.0-SNAPSHOT.jar
+# Runs as an unprivileged system user created by setup-vps.sh (never root).
+User=licht
+Group=licht
+WorkingDirectory=/opt/licht/backend
+# All configuration and secrets live in this root-owned, mode 600 file (see backend.env.example).
+EnvironmentFile=/etc/licht/backend.env
+ExecStart=/usr/bin/java -Xms256m -Xmx512m -jar /opt/licht/backend/app.jar
 SuccessExitStatus=143
-Restart=always
+Restart=on-failure
 RestartSec=10
-Environment="SPRING_PROFILES_ACTIVE=prod"
-Environment="SERVER_PORT=8081"
-Environment="APP_CLIENT_URL=https://lichtmarketinglimited.org"
-Environment="APP_CORS_ALLOWED_ORIGINS=https://lichtmarketinglimited.org,https://www.lichtmarketinglimited.org"
 
-# Log handling
+# Sandboxing
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/opt/licht/backend/logs
+CapabilityBoundingSet=
+AmbientCapabilities=
+
 StandardOutput=journal
 StandardError=journal
 SyslogIdentifier=licht-backend

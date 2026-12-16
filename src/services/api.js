@@ -76,17 +76,49 @@ export const safeJsonFetch = async (res, contextName = 'Request') => {
   return data;
 };
 
-/** fetch + safeJsonFetch, converting network failures to a friendly error. */
-const request = async (path, { method = 'GET', body, context = 'Request' } = {}) => {
+const REQUEST_TIMEOUT_MS = 20000;
+
+/** Fired when the server says the saved sign-in is no longer valid (expired or revoked). */
+export const SESSION_EXPIRED_EVENT = 'licht:session-expired';
+
+/**
+ * fetch + safeJsonFetch with a timeout. Network failures and timeouts become friendly
+ * errors (err.timeout = true when the server may still have processed the request).
+ * A 401 on a request that carried a token clears it and fires SESSION_EXPIRED_EVENT.
+ */
+const request = async (path, { method = 'GET', body, context = 'Request', timeoutMs = REQUEST_TIMEOUT_MS } = {}) => {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  const hadToken = Boolean(getAuthToken());
   let res;
   try {
     res = await fetch(`${API_BASE_URL}${path}`, {
       method,
       headers: getHeaders(),
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: controller ? controller.signal : undefined,
     });
-  } catch {
+  } catch (e) {
+    if (e && e.name === 'AbortError') {
+      const err = new Error(
+        method === 'GET'
+          ? 'The server took too long to answer. Please try again.'
+          : 'We could not confirm this with the server in time. Please check before trying again (for bookings, look in My bookings).'
+      );
+      err.timeout = true;
+      throw err;
+    }
     throw new Error(CONNECTION_ERROR);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  if (res.status === 401 && hadToken && !path.startsWith('/auth/')) {
+    setAuthToken(null);
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
+    const err = new Error('Your session has expired. Please sign in again.');
+    err.status = 401;
+    err.sessionExpired = true;
+    throw err;
   }
   return safeJsonFetch(res, context);
 };
@@ -96,6 +128,7 @@ const authRequest = async (path, body, context) => {
   try {
     const data = await request(path, { method: 'POST', body, context });
     if (data?.token) setAuthToken(data.token);
+    else if (data?.data?.token) setAuthToken(data.data.token);
     return data;
   } catch (err) {
     let message;
@@ -103,9 +136,9 @@ const authRequest = async (path, body, context) => {
       // Credential / validation problems: show the server's explanation if it gave one.
       message = err.message && !/^(Unauthorized|Forbidden|Bad Request|Conflict)$/i.test(err.message)
         ? err.message
-        : 'Incorrect email or password.';
+        : 'That didn\'t work. Check your details and try again.';
     } else if (err.status) {
-      message = `${context} failed — the service is unavailable right now (HTTP ${err.status}). Please try again later.`;
+      message = `${context} is unavailable right now. Please try again in a few minutes.`;
     } else {
       message = err.message;
     }
@@ -155,10 +188,10 @@ export const apiFetchAllBookings = () => request('/bookings', { context: 'Load b
 /** Client: own bookings. Falls back to the cached copy, flagged with fromCache. */
 export const apiFetchMyBookings = async (email) => {
   try {
-    const data = await request(`/bookings/my?email=${encodeURIComponent(email || '')}`, { context: 'Load bookings' });
+    const data = await request('/bookings/my', { context: 'Load bookings' });
     return { bookings: Array.isArray(data) ? data : [], fromCache: false };
   } catch (err) {
-    const list = readCache('licht_bookings').filter((b) => !email || b.clientEmail === email);
+    const list = readCache('licht_bookings').filter((b) => !email || String(b.clientEmail || '').toLowerCase() === String(email).toLowerCase());
     return { bookings: list, fromCache: true, error: err.message };
   }
 };
@@ -167,9 +200,11 @@ export const apiFetchMyBookings = async (email) => {
 export const apiCreateBooking = (bookingData) =>
   request('/bookings', { method: 'POST', body: bookingData, context: 'Create booking' });
 
-export const apiFetchBookingById = async (id) => {
+/** Booking by id: works for the owner/admin, or with the pay-link token from the email (t). */
+export const apiFetchBookingById = async (id, payToken) => {
   try {
-    return await request(`/bookings/${encodeURIComponent(id)}`, { context: 'Load booking' });
+    const q = payToken ? `?t=${encodeURIComponent(payToken)}` : '';
+    return await request(`/bookings/${encodeURIComponent(id)}${q}`, { context: 'Load booking' });
   } catch {
     return null;
   }
@@ -181,7 +216,9 @@ const bookingAction = (id, action, method, body, context) =>
 export const apiAssignCleaner = (id, cleanerName) => bookingAction(id, 'assign', 'PUT', { cleaner: cleanerName }, 'Assign cleaner');
 export const apiSendPaymentRequest = (id) => bookingAction(id, 'request-payment', 'POST', undefined, 'Send payment request');
 export const apiDispatchBooking = (id, dispatchData) => bookingAction(id, 'dispatch', 'PUT', dispatchData, 'Dispatch booking');
-export const apiCompleteBooking = (id) => bookingAction(id, 'complete', 'PUT', undefined, 'Complete booking');
+export const apiUpdateBookingStatus = (id, status) => bookingAction(id, 'status', 'PUT', { status }, 'Update status');
+export const apiDeleteBooking = (id) =>
+  request(`/bookings/${encodeURIComponent(id)}`, { method: 'DELETE', context: 'Delete booking' });
 export const apiCancelBooking = (id) => bookingAction(id, 'cancel', 'PUT', undefined, 'Cancel booking');
 
 export const apiVerifyBookingOtp = async (id, otp) => {
@@ -200,11 +237,14 @@ export const apiSubmitQuote = (quoteData) =>
   request('/quotes', { method: 'POST', body: quoteData, context: 'Send enquiry' });
 
 export const apiFetchQuotes = () => request('/quotes', { context: 'Load quotes' });
+export const apiUpdateQuoteStatus = (id, status) =>
+  request(`/quotes/${encodeURIComponent(id)}/status`, { method: 'PUT', body: { status }, context: 'Update quote' });
 
 /* ------------------------------------------------------------------ */
 /* Operatives & fleet                                                  */
 /* ------------------------------------------------------------------ */
 export const apiFetchOperatives = () => request('/operatives', { context: 'Load operatives' });
+export const apiCreateOperative = (op) => request('/operatives', { method: 'POST', body: op, context: 'Add cleaner' });
 export const apiUpdateOperativeStatus = (id, status) =>
   request(`/operatives/${encodeURIComponent(id)}/status`, { method: 'PUT', body: { status }, context: 'Update operative' });
 /* Inventory (admin only) */
@@ -223,110 +263,26 @@ export const apiUpdateFleetStatus = (id, status) =>
   request(`/fleet/${encodeURIComponent(id)}/status`, { method: 'PUT', body: { status }, context: 'Update fleet' });
 
 /* ------------------------------------------------------------------ */
-/* PayPal — orders are created and captured via backend with live config fallback */
+/* PayPal — orders are created and captured by our server only         */
 /* ------------------------------------------------------------------ */
-export const apiGetPayPalConfig = async () => {
-  try {
-    return await request('/payments/paypal/config', { context: 'PayPal configuration' });
-  } catch (err) {
-    console.warn('Backend PayPal config unavailable, using live fallback:', err.message);
-    return {
-      clientId: 'BAAQ19iQI1yAbaq1W3b8UExMuZlNMOOiEP3BO5IF7r-T1PjgTpTxFVGGEMK4W1lKGK2Kd2c6Y9X1pwfnTE',
-      currency: 'GBP',
-      mode: 'live',
-      appName: 'LICHT House Cleaning',
-      webhookId: '45S68093S3920431N',
-    };
-  }
-};
+/** Throws when the server can't provide PayPal settings: online payment is then unavailable. */
+export const apiGetPayPalConfig = () => request('/payments/paypal/config', { context: 'Online payment' });
 
-export const apiCreatePayPalOrder = (bookingId, amount, serviceName) =>
+/** The server charges the booking's outstanding balance; no amount is sent from the browser. */
+export const apiCreatePayPalOrder = (bookingId, payToken) =>
   request('/payments/paypal/create-order', {
     method: 'POST',
-    body: {
-      bookingId,
-      amount: amount ? Number(amount) : undefined,
-      serviceName: serviceName || 'LICHT House Cleaning',
-      currency: 'GBP',
-    },
-    context: 'Create PayPal order',
+    body: { bookingId, t: payToken || undefined },
+    context: 'Start PayPal payment',
   });
 
-export const apiCapturePayPalOrder = (orderId, bookingId, payStage = 'POST_SERVICE') =>
-  request('/payments/paypal/capture-order', { method: 'POST', body: { orderId, bookingId, payStage }, context: 'Confirm PayPal payment' });
-
-/* ==========================================================================
-   ESPEES DIGITAL CURRENCY PAYMENT GATEWAY
-   ========================================================================== */
-export const apiGetEspeesConfig = async () => {
-  try {
-    const res = await fetch(`${API_BASE_URL}/payments/espees/config`, {
-      method: 'GET',
-      headers: getHeaders(),
-    });
-    return await safeJsonFetch(res, 'Espees Config');
-  } catch (err) {
-    console.warn('Backend Espees config unavailable, using fallback:', err.message);
-    return {
-      merchantWallet: 'lichtmarketing',
-      appName: 'LICHT House Cleaning',
-      rateGbpToEsp: 1.25,
-      instructions: "Transfer the required ESP to merchant wallet 'lichtmarketing' and enter your transaction reference below.",
-    };
-  }
-};
-
-export const apiInitiateEspeesPayment = async (bookingId, serviceName, amount, customerEmail) => {
-  try {
-    const res = await fetch(`${API_BASE_URL}/payments/espees/initiate`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ bookingId, serviceName, amount, customerEmail }),
-    });
-    return await safeJsonFetch(res, 'Espees Initiate');
-  } catch (err) {
-    console.warn('Backend Espees initiate offline/fallback:', err.message);
-    const esp = (parseFloat(amount || 0) * 1.28).toFixed(2);
-    const ref = `ESP${Date.now()}`;
-    return {
-      success: true,
-      paymentRef: ref,
-      paymentUrl: `https://payment.espees.org/pay/${ref}`,
-      priceEsp: parseFloat(esp),
-      priceUsd: parseFloat(esp),
-      amountGbp: amount,
-      merchantWallet: 'lichtmarketing',
-    };
-  }
-};
-
-export const apiConfirmEspeesPayment = async (bookingId, reference, senderWallet, amount) => {
-  try {
-    const res = await fetch(`${API_BASE_URL}/payments/espees/confirm`, {
-      method: 'POST',
-      headers: getHeaders(),
-      body: JSON.stringify({ bookingId, reference, senderWallet, amount }),
-    });
-    return await safeJsonFetch(res, 'Espees Confirm Payment');
-  } catch (err) {
-    console.warn('Backend Espees confirm offline/fallback:', err.message);
-    return {
-      success: true,
-      status: 'COMPLETED',
-      transactionId: `ESP-${reference || Date.now()}`,
-      captureId: `ESP-${reference || Date.now()}`,
-      orderId: `ESP-${reference || Date.now()}`,
-      paymentMethod: `Espees (${senderWallet || 'Wallet'})`,
-      booking: {
-        id: bookingId,
-        paymentStatus: 'PAID',
-        paymentMethod: `Espees (${senderWallet || 'Wallet'})`,
-        status: 'Completed & Paid (Espees)',
-        paidAmount: amount,
-      },
-    };
-  }
-};
+export const apiCapturePayPalOrder = (orderId, bookingId, payToken) =>
+  request('/payments/paypal/capture-order', {
+    method: 'POST',
+    body: { orderId, bookingId, t: payToken || undefined },
+    context: 'Confirm PayPal payment',
+    timeoutMs: 45000,
+  });
 
 const apiService = {
   checkBackendHealth,
@@ -343,7 +299,10 @@ const apiService = {
   apiAssignCleaner,
   apiSendPaymentRequest,
   apiDispatchBooking,
-  apiCompleteBooking,
+  apiUpdateBookingStatus,
+  apiDeleteBooking,
+  apiUpdateQuoteStatus,
+  apiCreateOperative,
   apiVerifyBookingOtp,
   apiCancelBooking,
   apiSubmitQuote,
@@ -355,9 +314,6 @@ const apiService = {
   apiGetPayPalConfig,
   apiCreatePayPalOrder,
   apiCapturePayPalOrder,
-  apiGetEspeesConfig,
-  apiInitiateEspeesPayment,
-  apiConfirmEspeesPayment,
 };
 
 export default apiService;

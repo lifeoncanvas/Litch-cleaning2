@@ -145,7 +145,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--teal, #1599AC) 0%, #0d7382 100%);
+  background: linear-gradient(135deg, var(--teal, #0e7c8c) 0%, #0d7382 100%);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -229,7 +229,7 @@
 
 .admin-tab-btn.active {
   color: var(--navy, #10264A);
-  border-bottom-color: var(--teal, #1599AC);
+  border-bottom-color: var(--teal, #0e7c8c);
 }
 
 .admin-tab-count {
@@ -244,7 +244,7 @@
 
 .admin-tab-btn.active .admin-tab-count {
   background: rgba(21, 153, 172, 0.15);
-  color: var(--teal, #1599AC);
+  color: var(--teal, #0e7c8c);
 }
 
 /* ── 4. Main Dashboard Container ── */
@@ -314,7 +314,7 @@
   height: 48px;
   border-radius: 14px;
   background: rgba(21, 153, 172, 0.12);
-  color: var(--teal, #1599AC);
+  color: var(--teal, #0e7c8c);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -367,7 +367,7 @@
 .admin-search-input:focus,
 .admin-form-input:focus {
   outline: none;
-  border-color: var(--teal, #1599AC);
+  border-color: var(--teal, #0e7c8c);
   box-shadow: 0 0 0 3px rgba(21, 153, 172, 0.2);
 }
 
@@ -386,7 +386,7 @@
 
 .admin-filter-select:focus {
   outline: none;
-  border-color: var(--teal, #1599AC);
+  border-color: var(--teal, #0e7c8c);
   box-shadow: 0 0 0 3px rgba(21, 153, 172, 0.2);
 }
 
@@ -532,7 +532,7 @@
 
 .booking-action-btn:hover,
 .admin-submit-btn:hover {
-  background: linear-gradient(135deg, var(--teal, #1599AC) 0%, #10264A 100%);
+  background: linear-gradient(135deg, var(--teal, #0e7c8c) 0%, #10264A 100%);
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(21, 153, 172, 0.25);
 }
@@ -581,7 +581,7 @@
   height: 48px;
   border-radius: 14px;
   background: rgba(21, 153, 172, 0.15);
-  color: var(--teal, #1599AC);
+  color: var(--teal, #0e7c8c);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -595,7 +595,7 @@
   align-items: center;
   gap: 6px;
   background: rgba(21, 153, 172, 0.12);
-  color: var(--teal, #1599AC);
+  color: var(--teal, #0e7c8c);
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.1em;
@@ -646,7 +646,7 @@
 }
 
 .admin-back-link:hover {
-  color: var(--teal, #1599AC);
+  color: var(--teal, #0e7c8c);
 }
 
 /* ── 9. Modals ── */
@@ -1044,7 +1044,7 @@
 }
 .admin-filter-pill span {
   margin-left: 4px;
-  color: #94a3b8;
+  color: #64748b;
 }
 .admin-filter-pill.active {
   background: var(--navy, #10264A);
@@ -1107,3 +1107,57 @@
 .admin-notice.ok { background: #f0fdf4; border: 1px solid #86efac; color: #166534; }
 .admin-notice.warn { background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; }
 .admin-notice button { background: none; border: none; color: inherit; cursor: pointer; }
+
+/* ── Admin: layout fixes for small screens and the create-booking modal ── */
+.admin-controls-row {
+  flex-wrap: wrap;
+}
+.admin-add-cleaner {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  align-items: end;
+  background: #f8fafc;
+  border: 1px solid rgba(16, 38, 74, 0.1);
+  border-radius: 12px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.admin-add-cleaner .admin-form-group {
+  margin: 0;
+}
+.admin-modal-box .admin-form-input,
+.admin-modal-box select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.admin-modal-box form > div[style*="grid"] > * {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .admin-tabs-nav,
+  .admin-tabs-bar {
+    padding: 0 12px;
+    overflow-x: auto;
+    gap: 4px;
+  }
+  .admin-tab-btn {
+    padding: 12px 10px;
+    white-space: nowrap;
+  }
+  .admin-modal-box {
+    padding: 20px 16px;
+    border-radius: 16px;
+  }
+  .admin-modal-box form > div[style*="grid"] {
+    grid-template-columns: 1fr !important;
+  }
+  .admin-header,
+  .admin-header-clean .admin-header-actions {
+    flex-wrap: wrap;
+  }
+  .admin-search-input {
+    width: 100%;
+  }
+}

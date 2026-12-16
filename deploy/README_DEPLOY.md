@@ -1,106 +1,66 @@
-# VPS Deployment Guide for lichtmarketinglimited.org
+# Deploying lichtmarketinglimited.org
 
-Complete guide to deploying the **Licht Marketing Limited** website and Spring Boot API on a Linux VPS (Ubuntu 22.04 / 24.04 LTS).
+How to run the website (React build) and the Spring Boot API on a Linux VPS
+(Ubuntu 22.04/24.04 or Debian 12). The database is managed PostgreSQL.
 
----
-
-## Architecture Overview
 ```
-Clients / Web Browsers
-         │
-         ▼ (Port 80 / 443 with SSL)
-   [ Nginx Reverse Proxy ]
-   ├── Static Files (/) ───────► /var/www/lichtmarketinglimited.org/frontend (React Build)
-   └── API Requests (/api/) ──► http://127.0.0.1:8081/api/ (Spring Boot Java 21)
-                                         │
-                                         ▼
-                                   [ MySQL Database ]
+Browsers ──HTTPS──► nginx ─┬─ /        ► /var/www/lichtmarketinglimited.org/frontend (React build)
+                           └─ /api/    ► http://127.0.0.1:8081/api/ (Spring Boot, user "licht")
+                                                     │
+                                                     ▼
+                                              PostgreSQL (managed)
 ```
 
----
+## 1. DNS
+Point `@` and `www` A records at the VPS public IP.
 
-## Step 1: Point Your Domain DNS (in Namecheap / GoDaddy / Cloudflare)
-Add these two records in your DNS management zone:
-* **A Record**:
-  * Name / Host: `@`
-  * Value: `YOUR_VPS_PUBLIC_IP`
-  * TTL: Auto / 300
-* **A Record or CNAME**:
-  * Name / Host: `www`
-  * Value: `YOUR_VPS_PUBLIC_IP` (or CNAME `lichtmarketinglimited.org`)
-  * TTL: Auto / 300
-
----
-
-## Step 2: Connect to Your VPS and Run Server Setup
-Open a terminal (PowerShell, Command Prompt, or Mac/Linux Terminal) and connect:
+## 2. Server setup
+Copy this `deploy/` folder to the server, then from inside it:
 ```bash
-ssh root@YOUR_VPS_PUBLIC_IP
-```
-
-Clone your project or copy the `deploy/` directory to your VPS, then execute:
-```bash
-# Upload or create setup-vps.sh and run:
 sudo bash setup-vps.sh
 ```
-This script automatically installs **Java 21 OpenJDK**, **MySQL Server**, **Nginx**, **Certbot SSL**, configures the **UFW Firewall**, and sets up the MySQL database.
+This installs Java 21, nginx and certbot, turns on the firewall, creates the
+unprivileged `licht` service user, installs the nginx config and the systemd unit,
+and creates `/etc/licht/backend.env` from `backend.env.example`.
 
----
-
-## Step 3: Copy Frontend Build and Backend JAR to VPS
-From your local Windows PC, you can copy the files via SCP:
-
-### 1. Copy Frontend Build:
-```powershell
-scp -r c:\Users\Sharon\cleaningproject\Litch-cleaning2\build\* root@YOUR_VPS_PUBLIC_IP:/var/www/lichtmarketinglimited.org/frontend/
-```
-
-### 2. Copy Spring Boot Backend JAR:
-```powershell
-scp C:\Users\Sharon\IdeaProjects\housingCleaningbackend\target\housing-cleaning-backend-1.0.0-SNAPSHOT.jar root@YOUR_VPS_PUBLIC_IP:/var/www/lichtmarketinglimited.org/backend/
-```
-
----
-
-## Step 4: Configure Nginx & Activate SSL
-On your VPS terminal:
+## 3. Configure the backend
 ```bash
-# 1. Copy Nginx configuration
-sudo cp /var/www/lichtmarketinglimited.org/deploy/nginx.conf /etc/nginx/sites-available/lichtmarketinglimited.org
+sudoedit /etc/licht/backend.env
+```
+Fill in every value marked REQUIRED: database URL and login, a new random
+`APP_JWT_SECRET`, mail settings, PayPal credentials and webhook id, and the first
+admin's email and password. After the first successful start, delete the
+`INITIAL_ADMIN_PASSWORD` line; the admin account stays.
 
-# 2. Enable site
-sudo ln -sf /etc/nginx/sites-available/lichtmarketinglimited.org /etc/nginx/sites-enabled/
-sudo rm -f /etc/nginx/sites-enabled/default
+Never put secrets in the unit file, in this repository or in chat. Keep
+`PAYPAL_MODE=sandbox` until a full sandbox payment and refund have been tested.
 
-# 3. Test Nginx syntax
-sudo nginx -t
+## 4. Upload the build
+Build locally (`npm run build` in the frontend, `mvn -DskipTests package` in the
+backend), then upload with your own SSH user:
+```bash
+scp -r build/* USER@SERVER:/tmp/frontend/
+scp target/housing-cleaning-backend-*.jar USER@SERVER:/tmp/app.jar
+```
+On the server:
+```bash
+sudo rsync -a --delete /tmp/frontend/ /var/www/lichtmarketinglimited.org/frontend/
+sudo install -o licht -g licht -m 640 /tmp/app.jar /opt/licht/backend/app.jar
+```
 
-# 4. Generate Free Let's Encrypt SSL Certificate
+## 5. HTTPS and start
+```bash
 sudo certbot --nginx -d lichtmarketinglimited.org -d www.lichtmarketinglimited.org
+sudo nginx -t && sudo systemctl reload nginx
+sudo systemctl restart licht-backend
+sudo journalctl -u licht-backend -f      # look for "PayPal mode: ..." and no errors
 ```
 
----
-
-## Step 5: Start Backend API (systemd)
-On your VPS:
-```bash
-# 1. Enable and start the background service
-sudo systemctl daemon-reload
-sudo systemctl enable licht-backend
-sudo systemctl start licht-backend
-
-# 2. Check service status
-sudo systemctl status licht-backend
-
-# 3. View live backend logs
-sudo journalctl -u licht-backend -f
-```
-
----
-
-## Step 6: Verify Live Website & Admin Portal
-1. Open **`https://lichtmarketinglimited.org`** in any browser.
-2. Verify SSL padlock (Let's Encrypt).
-3. Access Admin Portal: **`https://lichtmarketinglimited.org/#admin`**
-   * Email: `admin@lichtmarketinglimited.org`
-   * Password: `admin123`
+## 6. Check
+- `https://lichtmarketinglimited.org` loads with a valid certificate.
+- `curl -sI https://lichtmarketinglimited.org | grep -i -E 'strict-transport|content-security|server'`
+  shows the security headers and `Server: nginx` with no version.
+- `https://lichtmarketinglimited.org/api/health` returns `{"status":"UP"...}`.
+- The admin portal is at `https://lichtmarketinglimited.org/admin`. Sign in with the
+  admin account you configured. Admin accounts are created only on the server,
+  never through the website.

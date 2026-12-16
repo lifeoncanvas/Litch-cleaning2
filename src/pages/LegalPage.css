@@ -28,7 +28,7 @@
   min-height: 44px;
   display: inline-flex;
   align-items: center;
-  color: var(--teal, #1599ac);
+  color: var(--teal, #0e7c8c);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -105,7 +105,7 @@
 
 .legal-toc a:hover,
 .legal-toc a:focus-visible {
-  color: var(--teal, #1599ac);
+  color: var(--teal, #0e7c8c);
   text-decoration: underline;
 }
 
@@ -168,7 +168,7 @@
 
 .legal-footer-box a,
 .legal-inline-link {
-  color: var(--teal, #1599ac);
+  color: var(--teal, #0e7c8c);
   font-weight: 600;
 }
 
@@ -199,7 +199,7 @@
   display: inline-flex;
   align-items: center;
   font: inherit;
-  color: var(--teal, #1599ac);
+  color: var(--teal, #0e7c8c);
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;

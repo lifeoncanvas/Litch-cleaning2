@@ -18,8 +18,6 @@ import {
   apiGetPayPalConfig,
   apiCreatePayPalOrder,
   apiCapturePayPalOrder,
-  apiInitiateEspeesPayment,
-  apiConfirmEspeesPayment,
 } from './services/api';
 import { calculateBookingPrice, cartBaseTotal, formatGBP, MAX_CART_QUANTITY, VAT_RATE } from './utils/pricing';
 import { hasRealText, isValidEmail, isValidUkPhone, validateBookingContact, formatUkPostcode, isPlaceholderContact } from './utils/validation';
@@ -49,9 +47,52 @@ function newClientReference() {
   return `LICHT-BK-${s}`;
 }
 
-/** 4-digit completion PIN (server should generate and own this). */
-function newCompletionPin() {
-  return String(1000 + secureRandomInt(9000));
+/** "2026-12-24" -> "Thursday 24 December 2026" (en-GB). Other values are returned unchanged. */
+export function formatDisplayDate(value) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return value || '';
+  const [y, m, d] = String(value).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Modal focus handling: moves focus into the dialog when it opens, keeps Tab inside it,
+ * and returns focus to whatever opened it when it closes.
+ */
+export function useFocusTrap(isOpen, dialogRef) {
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const opener = document.activeElement;
+    const node = dialogRef.current;
+    const focusables = () => (node ? Array.from(node.querySelectorAll(FOCUSABLE)).filter((el) => el.offsetParent !== null || el === document.activeElement) : []);
+    const first = focusables().find((el) => el.tagName !== 'BUTTON' || !el.classList.contains('licht-modal-close-btn')) || focusables()[0];
+    if (first) first.focus();
+    else if (node) {
+      node.setAttribute('tabindex', '-1');
+      node.focus();
+    }
+    const onKey = (e) => {
+      if (e.key !== 'Tab' || !node) return;
+      const items = focusables();
+      if (items.length === 0) return;
+      const firstEl = items[0];
+      const lastEl = items[items.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) {
+        e.preventDefault();
+        lastEl.focus();
+      } else if (!e.shiftKey && document.activeElement === lastEl) {
+        e.preventDefault();
+        firstEl.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (opener && typeof opener.focus === 'function' && document.contains(opener)) opener.focus();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 }
 
 /** Close a modal on Escape while it is open. */
@@ -93,6 +134,7 @@ export function AuthModal({
   onLogin,
   onRegister,
   onOpenPrivacy,
+  onSessionStart,
   onForgotPassword,
   onResetPassword,
   onNavigateAdmin,
@@ -111,8 +153,22 @@ export function AuthModal({
   const [resetCode, setResetCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const authDialogRef = useRef(null);
 
   useEscapeToClose(isOpen, onClose);
+  useFocusTrap(isOpen, authDialogRef);
+
+  // Every time the dialog opens: no details left over from a previous visitor or session.
+  useEffect(() => {
+    if (!isOpen) return;
+    setEmail('');
+    setPassword('');
+    setError('');
+    setResetCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -143,8 +199,8 @@ export function AuthModal({
         setError('Please enter a valid email address.');
         return;
       }
-      if (password.length < 8) {
-        setError('Password must be at least 8 characters long.');
+      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        setError('Password must be at least 8 characters and include a letter and a number.');
         return;
       }
       if (phone.trim() && !isValidUkPhone(phone)) {
@@ -156,7 +212,7 @@ export function AuthModal({
         return;
       }
       setIsLoading(true);
-      const res = await onRegister({ name: name.trim(), email: email.trim(), password, phone: phone.trim() });
+      const res = await onRegister({ name: name.trim(), email: email.trim(), password, phone: phone.trim(), termsAccepted: true });
       setIsLoading(false);
       if (!res?.success) {
         setError(res?.message || 'We could not create your account. Please try again.');
@@ -174,6 +230,13 @@ export function AuthModal({
         const handler = onForgotPassword || apiForgotPassword;
         const res = await handler(targetEmail);
         setIsLoading(false);
+        if (res && res.success && res.data?.user && onSessionStart) {
+          setNewPassword('');
+          setConfirmPassword('');
+          setResetCode('');
+          onSessionStart(res.data.user);
+          return;
+        }
         if (res && res.success) {
           setStatusNotice(res.message || `A verification code has been dispatched to ${targetEmail} from info@lichtmarketinglimited.org.`);
           setForgotEmail(targetEmail);
@@ -191,8 +254,8 @@ export function AuthModal({
         setError('Please enter the security verification code and new password.');
         return;
       }
-      if (newPassword.length < 8) {
-        setError('Password must be at least 8 characters long.');
+      if (newPassword.length < 8 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+        setError('Password must be at least 8 characters and include a letter and a number.');
         return;
       }
       if (newPassword !== confirmPassword) {
@@ -214,7 +277,7 @@ export function AuthModal({
         }
       } catch (err) {
         setIsLoading(false);
-        setError('Error updating password. Please try again.');
+        setError('We could not update your password right now. Please try again.');
       }
     }
   };
@@ -231,9 +294,9 @@ export function AuthModal({
 
   return (
     <div className="licht-modal-overlay" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="licht-modal-box" onClick={(e) => e.stopPropagation()}>
+      <div ref={authDialogRef} role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" className="licht-modal-box" onClick={(e) => e.stopPropagation()}>
         <div className="licht-modal-header">
-          <h2 className="licht-modal-title">
+          <h2 id="auth-modal-title" className="licht-modal-title">
             {getModalTitle()}
           </h2>
           <button onClick={onClose} className="licht-modal-close-btn" aria-label="Close">
@@ -277,7 +340,7 @@ export function AuthModal({
           )}
 
           {error && (
-            <div style={{ color: '#ef4444', fontSize: '0.82rem', marginBottom: '14px', fontWeight: 600, background: '#fef2f2', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #ef4444' }}>
+            <div role="alert" style={{ color: '#b91c1c', fontSize: '0.82rem', marginBottom: '14px', fontWeight: 600, background: '#fef2f2', padding: '10px 14px', borderRadius: '8px', borderLeft: '4px solid #ef4444' }}>
               ⚠️ {error}
             </div>
           )}
@@ -383,7 +446,7 @@ export function AuthModal({
                         style={{
                           background: 'none',
                           border: 'none',
-                          color: '#1599AC',
+                          color: '#0e7c8c',
                           fontSize: '0.8rem',
                           fontWeight: 700,
                           cursor: 'pointer',
@@ -430,7 +493,7 @@ export function AuthModal({
                         required
                         checked={acceptedPrivacy}
                         onChange={(e) => setAcceptedPrivacy(e.target.checked)}
-                        style={{ width: '20px', height: '20px', minWidth: '20px', accentColor: '#1599AC', cursor: 'pointer' }}
+                        style={{ width: '20px', height: '20px', minWidth: '20px', accentColor: '#0e7c8c', cursor: 'pointer' }}
                       />
                       <span>
                         I have read and accept the{' '}
@@ -442,7 +505,7 @@ export function AuthModal({
                               onOpenPrivacy();
                             }
                           }}
-                          style={{ color: '#1599AC', fontWeight: 700, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}
+                          style={{ color: '#0e7c8c', fontWeight: 700, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: '44px' }}
                         >
                           Privacy Policy
                         </a>
@@ -577,7 +640,7 @@ export function AuthModal({
                     style={{
                       background: 'none',
                       border: 'none',
-                      color: '#1599AC',
+                      color: '#0e7c8c',
                       fontSize: '0.84rem',
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -653,7 +716,12 @@ export const loadPayPalSdk = (clientId, currency = 'GBP') => {
   return paypalSdkPromise;
 };
 
-export function PayPalButtonContainer({ amount, bookingId, serviceName, onPaymentSuccess, onError }) {
+/**
+ * PayPal Smart Buttons. Orders are ALWAYS created and captured by our server,
+ * which charges the booking's own outstanding balance. There is no browser-side
+ * fallback: if the server can't be reached, payment is unavailable.
+ */
+export function PayPalButtonContainer({ bookingId, payToken, onPaymentSuccess, onError }) {
   const containerRef = useRef(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
@@ -664,121 +732,54 @@ export function PayPalButtonContainer({ amount, bookingId, serviceName, onPaymen
     apiGetPayPalConfig()
       .then((cfg) => {
         if (!cfg?.clientId) throw new Error('Online payment is temporarily unavailable');
-        const clientId = cfg.clientId;
-        const currency = cfg?.currency || 'GBP';
-        return loadPayPalSdk(clientId, currency);
+        return loadPayPalSdk(cfg.clientId, cfg.currency || 'GBP');
       })
       .then((paypal) => {
         if (isCancelled) return;
         setLoading(false);
-
-        if (containerRef.current && paypal && paypal.Buttons) {
-          containerRef.current.innerHTML = '';
-          try {
-            paypal.Buttons({
-              style: {
-                layout: 'vertical',
-                color: 'gold',
-                shape: 'rect',
-                label: 'paypal',
-                height: 44,
-              },
-              createOrder: async (data, actions) => {
-                if (onError) onError(null);
-
-                // 1. Try backend Spring Boot API first
-                try {
-                  const res = await apiCreatePayPalOrder(bookingId, amount, serviceName);
-                  if (res && (res.orderId || res.id)) {
-                    return res.orderId || res.id;
-                  }
-                } catch (backendErr) {
-                  console.warn('Backend PayPal order creation offline/unavailable, using direct PayPal SDK order creation:', backendErr.message);
-                }
-
-                // 2. Resilient Fallback: direct PayPal client SDK order creation
-                if (actions && actions.order && actions.order.create) {
-                  try {
-                    const formattedAmount = (parseFloat(amount || 0)).toFixed(2);
-                    const orderId = await actions.order.create({
-                      intent: 'CAPTURE',
-                      purchase_units: [
-                        {
-                          reference_id: bookingId || `LICHT-REF-${Date.now()}`,
-                          description: `LICHT House Cleaning: ${serviceName || 'Service'} (Ref: ${bookingId || 'Direct'})`,
-                          custom_id: bookingId || '',
-                          amount: {
-                            currency_code: 'GBP',
-                            value: formattedAmount,
-                          },
-                        },
-                      ],
-                    });
-                    return orderId;
-                  } catch (sdkErr) {
-                    console.error('PayPal SDK createOrder error:', sdkErr);
-                    if (onError) onError(sdkErr.message || 'PayPal order creation failed.');
-                    throw sdkErr;
-                  }
-                }
-
-                const err = new Error('Could not initialize PayPal order');
-                if (onError) onError(err.message);
+        if (!containerRef.current || !paypal || !paypal.Buttons) return;
+        containerRef.current.innerHTML = '';
+        try {
+          paypal.Buttons({
+            style: { layout: 'vertical', color: 'gold', shape: 'rect', label: 'paypal', height: 44 },
+            createOrder: async () => {
+              if (onError) onError(null);
+              try {
+                const res = await apiCreatePayPalOrder(bookingId, payToken);
+                const orderId = res && (res.orderId || res.id);
+                if (!orderId) throw new Error('PayPal did not return an order.');
+                return orderId;
+              } catch (err) {
+                if (onError) onError(err.message || 'We could not start the PayPal payment. Please try again.');
                 throw err;
-              },
-              onApprove: async (data, actions) => {
-                if (onError) onError(null);
-                try {
-                  const captureRes = await apiCapturePayPalOrder(data.orderID, bookingId, 'POST_SERVICE');
-                  if (captureRes && captureRes.status === 'COMPLETED') {
-                    if (onPaymentSuccess) onPaymentSuccess(captureRes);
-                    return;
-                  }
-                } catch (err) {
-                  console.warn('Backend capture failed, attempting SDK direct capture:', err.message);
+              }
+            },
+            onApprove: async (data) => {
+              if (onError) onError(null);
+              try {
+                const captureRes = await apiCapturePayPalOrder(data.orderID, bookingId, payToken);
+                if (captureRes && captureRes.status === 'COMPLETED') {
+                  if (onPaymentSuccess) onPaymentSuccess(captureRes);
+                  return;
                 }
-
-                if (actions && actions.order && actions.order.capture) {
-                  try {
-                    const captureData = await actions.order.capture();
-                    if (captureData && captureData.status === 'COMPLETED') {
-                      if (onPaymentSuccess) {
-                        onPaymentSuccess({
-                          orderId: data.orderID,
-                          captureId: captureData.id || data.orderID,
-                          amount: amount,
-                          paymentMethod: 'PayPal',
-                          status: 'COMPLETED',
-                          booking: {
-                            paymentStatus: 'PAID',
-                            status: 'Completed & Paid (PayPal)',
-                            paidAmount: amount,
-                            transactionId: captureData.id || data.orderID,
-                          },
-                        });
-                      }
-                      return;
-                    }
-                  } catch (directCapErr) {
-                    console.error('PayPal direct capture error:', directCapErr);
-                  }
-                }
-
+                throw new Error('Payment was not completed.');
+              } catch (err) {
                 if (onError) {
                   onError(
-                    `We could not confirm your payment. If money has left your account, please contact us quoting order ${data.orderID} — do not pay again.`
+                    `We could not confirm your payment (${err.message}). If money has left your account, please contact us quoting order ${data.orderID} — do not pay again.`
                   );
                 }
-              },
-              onError: (err) => {
-                console.error('PayPal Buttons error:', err);
-                if (onError) onError('PayPal encountered a connection error. Please try again.');
-              },
-            }).render(containerRef.current);
-          } catch (renderErr) {
-            console.error('PayPal button render error:', renderErr);
-            setLoadError(renderErr.message);
-          }
+              }
+            },
+            onCancel: () => {
+              if (onError) onError('Payment cancelled. You have not been charged.');
+            },
+            onError: () => {
+              if (onError) onError('PayPal encountered a connection error. Please try again.');
+            },
+          }).render(containerRef.current);
+        } catch (renderErr) {
+          setLoadError(renderErr.message);
         }
       })
       .catch((err) => {
@@ -790,19 +791,19 @@ export function PayPalButtonContainer({ amount, bookingId, serviceName, onPaymen
     return () => {
       isCancelled = true;
     };
-  }, [amount, bookingId, serviceName, onError, onPaymentSuccess]);
+  }, [bookingId, payToken, onError, onPaymentSuccess]);
 
   return (
     <div className="paypal-smart-container">
       {loading && (
-        <div style={{ textAlign: 'center', padding: '16px 10px', color: 'var(--slate-mid)', fontSize: '0.82rem' }}>
+        <div role="status" style={{ textAlign: 'center', padding: '16px 10px', color: 'var(--slate-mid)', fontSize: '0.82rem' }}>
           <div className="payment-spinner" style={{ width: '28px', height: '28px', margin: '0 auto 8px' }} />
           Connecting to PayPal…
         </div>
       )}
       {loadError && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem', marginBottom: '12px' }}>
-          ⚠️ {loadError}. Please try again later or contact us to pay by another method.
+        <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: '10px 14px', borderRadius: '8px', fontSize: '0.8rem', marginBottom: '12px' }}>
+          ⚠️ {loadError}. Online payment is unavailable right now — please try again later or contact us to pay another way.
         </div>
       )}
       <div ref={containerRef} />
@@ -810,393 +811,122 @@ export function PayPalButtonContainer({ amount, bookingId, serviceName, onPaymen
   );
 }
 
-export function PayPalPostServiceModal({ isOpen, onClose, booking, onPaymentSuccess }) {
-  const [paymentMethod, setPaymentMethod] = useState('paypal'); // 'paypal' | 'espees'
+/** Outstanding balance in pounds (never negative). */
+export const balanceDue = (booking) =>
+  Math.max(0, Math.round(((Number(booking?.totalPrice) || 0) - (Number(booking?.paidAmount) || 0)) * 100) / 100);
+
+export function PayPalPostServiceModal({ isOpen, onClose, booking, payToken, onPaymentSuccess }) {
   const [errorMsg, setErrorMsg] = useState(null);
   const [paidSuccess, setPaidSuccess] = useState(false);
   const [txnDetails, setTxnDetails] = useState(null);
-
-  // Espees state
-  const [espeesSender, setEspeesSender] = useState('');
-  const [espeesRef, setEspeesRef] = useState('');
-  const [isSubmittingEspees, setIsSubmittingEspees] = useState(false);
-  const [isInitiatingPortal, setIsInitiatingPortal] = useState(false);
-  const [copiedWallet, setCopiedWallet] = useState(false);
-  const [portalUrl, setPortalUrl] = useState(null);
+  const dialogRef = useRef(null);
 
   useEscapeToClose(isOpen && Boolean(booking), onClose);
+  useFocusTrap(isOpen && Boolean(booking), dialogRef);
 
   if (!isOpen || !booking) return null;
 
-  // 1 ESP = $1.00 USD. Rate: £1.00 GBP ≈ $1.28 USD = 1.28 ESP
-  const espRate = 1.28;
-  const usdAmount = (parseFloat(booking.totalPrice || 0) * espRate).toFixed(2);
-  const espAmount = usdAmount;
-  const merchantWallet = 'lichtmarketing';
-
-  const handleCopyWallet = () => {
-    try {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(merchantWallet);
-        setCopiedWallet(true);
-        setTimeout(() => setCopiedWallet(false), 2500);
-      }
-    } catch (e) {
-      console.warn('Clipboard copy failed:', e);
-    }
-  };
+  const isCancelled = /cancel/i.test(booking.status || '');
+  const due = balanceDue(booking);
+  const alreadyPaid = !paidSuccess && (String(booking.paymentStatus).toUpperCase() === 'PAID' || due === 0);
 
   const handleSuccess = (res) => {
     setPaidSuccess(true);
     setTxnDetails(res);
-    if (onPaymentSuccess) {
-      onPaymentSuccess(res.booking || {
-        ...booking,
-        status: res.paymentMethod?.includes('Espees') ? 'Completed & Paid (Espees)' : 'Completed & Paid (PayPal)',
-        paidAmount: Number(res.amount) || booking.totalPrice,
-        paymentMethod: res.paymentMethod || 'PayPal',
-        transactionId: res.captureId || res.transactionId,
-      });
-    }
-  };
-
-  const handleLaunchEspeesPortal = async () => {
-    setIsInitiatingPortal(true);
-    setErrorMsg(null);
-    try {
-      const res = await apiInitiateEspeesPayment(
-        booking.id,
-        booking.serviceName,
-        booking.totalPrice,
-        booking.clientEmail
-      );
-      if (res && res.paymentUrl) {
-        setPortalUrl(res.paymentUrl);
-        if (res.paymentRef) setEspeesRef(res.paymentRef);
-        window.open(res.paymentUrl, '_blank', 'noopener,noreferrer');
-      } else {
-        throw new Error('Could not generate Espees payment portal URL.');
-      }
-    } catch (err) {
-      console.warn('Espees portal notice:', err);
-      setErrorMsg('Could not open Espees payment portal automatically. You can transfer directly to @' + merchantWallet + ' below.');
-    } finally {
-      setIsInitiatingPortal(false);
-    }
-  };
-
-  const handleEspeesConfirm = async (e) => {
-    e.preventDefault();
-    if (!espeesRef || !espeesRef.trim()) {
-      setErrorMsg('Please enter your Espees Transaction Reference ID from your wallet transfer or portal.');
-      return;
-    }
-    setErrorMsg(null);
-    setIsSubmittingEspees(true);
-
-    try {
-      const res = await apiConfirmEspeesPayment(
-        booking.id,
-        espeesRef.trim(),
-        espeesSender.trim(),
-        booking.totalPrice
-      );
-      handleSuccess(res);
-    } catch (err) {
-      console.error('Espees confirmation error:', err);
-      setErrorMsg(err.message || 'Could not verify Espees payment. Please check your reference and try again.');
-    } finally {
-      setIsSubmittingEspees(false);
+    if (onPaymentSuccess && res.booking) {
+      onPaymentSuccess({ ...booking, ...res.booking });
     }
   };
 
   return (
     <div className="licht-modal-overlay" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="licht-modal-box" style={{ maxWidth: '520px' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pay-modal-title"
+        className="licht-modal-box"
+        style={{ maxWidth: '520px' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="licht-modal-header">
-          <h2 className="licht-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '1.15rem' }}>
-            <span style={{ color: paymentMethod === 'espees' ? '#b45309' : '#003087', fontWeight: 900 }}>
-              {paymentMethod === 'espees' ? '🪙' : 'P'}
-            </span>
-            <span>LICHT House Cleaning — Settle Balance</span>
+          <h2 id="pay-modal-title" className="licht-modal-title" style={{ fontSize: '1.15rem' }}>
+            Pay for your cleaning
           </h2>
           <button onClick={onClose} className="licht-modal-close-btn" aria-label="Close">✕</button>
         </div>
 
         <div className="licht-modal-body" style={{ padding: '24px' }}>
           {paidSuccess ? (
-            <div style={{ textAlign: 'center', padding: '10px 0' }}>
-              <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#dcfce7', color: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', margin: '0 auto 16px' }}>
+            <div style={{ textAlign: 'center', padding: '10px 0' }} role="status">
+              <div style={{ width: '56px', height: '56px', borderRadius: '50%', background: '#dcfce7', color: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', margin: '0 auto 16px' }} aria-hidden="true">
                 ✓
               </div>
               <h3 style={{ color: 'var(--navy)', marginBottom: '8px', fontSize: '1.25rem' }}>
-                Payment of {formatGBP(txnDetails?.amount || booking.totalPrice)} Received
+                Payment of {formatGBP(txnDetails?.amount ?? due)} received
               </h3>
               <p style={{ color: 'var(--slate-mid)', fontSize: '0.85rem', lineHeight: 1.5, marginBottom: '20px' }}>
-                Your service balance has been settled via <strong>{txnDetails?.paymentMethod || (paymentMethod === 'espees' ? `Espees ($${usdAmount} / ${espAmount} ESP)` : 'PayPal')}</strong>. An official VAT invoice has been dispatched to <strong>{booking.clientEmail}</strong>.
+                Thank you. A receipt is on its way to your email.
               </p>
               <div style={{ background: '#f8fafc', padding: '14px 16px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '20px', fontSize: '0.82rem', textAlign: 'left' }}>
-                <div><strong>Booking Ref:</strong> {booking.id}</div>
+                <div><strong>Booking ref:</strong> {booking.id}</div>
                 <div style={{ marginTop: '4px' }}>
-                  <strong>Transaction / Ref ID:</strong>{' '}
-                  <span style={{ fontFamily: 'monospace', color: 'var(--teal)', fontWeight: 700 }}>
-                    {txnDetails?.captureId || txnDetails?.transactionId || booking.transactionId}
-                  </span>
-                </div>
-                <div style={{ marginTop: '4px' }}>
-                  <strong>Payment Method:</strong> {txnDetails?.paymentMethod || (paymentMethod === 'espees' ? 'Espees ($ USD · ESP)' : 'PayPal')}
-                </div>
-                <div style={{ marginTop: '4px' }}>
-                  <strong>Settled Amount:</strong> {formatGBP(txnDetails?.amount || booking.totalPrice)} {paymentMethod === 'espees' ? `($${usdAmount} USD · ${espAmount} ESP)` : ''} (inc. VAT)
+                  <strong>PayPal transaction:</strong>{' '}
+                  <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{txnDetails?.captureId}</span>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                className="service-book-btn"
-                style={{ width: '100%', padding: '12px' }}
-              >
-                Close & View Bookings
+              <button type="button" onClick={onClose} className="service-book-btn" style={{ width: '100%', padding: '12px' }}>
+                Close
               </button>
             </div>
           ) : (
             <>
-              {/* Service & Balance Summary with Dual GBP and USD ($) / ESP Pricing */}
               <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', marginBottom: '16px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '0.85rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginBottom: '6px', fontSize: '0.85rem' }}>
                   <span style={{ color: 'var(--slate-mid)' }}>Service:</span>
-                  <strong style={{ color: 'var(--navy)' }}>{booking.serviceName}</strong>
+                  <strong style={{ color: 'var(--navy)', textAlign: 'right' }}>{booking.serviceName}</strong>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '0.85rem' }}>
-                  <span style={{ color: 'var(--slate-mid)' }}>Booking Reference:</span>
+                  <span style={{ color: 'var(--slate-mid)' }}>Booking reference:</span>
                   <strong style={{ color: 'var(--navy)' }}>{booking.id}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px', fontSize: '0.85rem' }}>
-                  <span style={{ color: 'var(--slate-mid)' }}>Date & Window:</span>
-                  <span>{booking.date} · {booking.timeSlot}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', marginBottom: '6px', fontSize: '0.85rem' }}>
+                  <span style={{ color: 'var(--slate-mid)' }}>Date & time:</span>
+                  <span style={{ textAlign: 'right' }}>{formatDisplayDate(booking.date)} · {booking.timeSlot}</span>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderTop: '1px dashed #cbd5e1', paddingTop: '10px', marginTop: '10px' }}>
-                  <span style={{ fontWeight: 800, color: 'var(--navy)', paddingTop: '2px' }}>Total Balance Due:</span>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontWeight: 900, color: '#16a34a', fontSize: '1.2rem' }}>
-                      {formatGBP(booking.totalPrice)}
-                    </div>
-                    <div style={{ fontSize: '0.82rem', color: '#b45309', fontWeight: 800, marginTop: '2px' }}>
-                      ≈ ${usdAmount} USD <span style={{ opacity: 0.85 }}>({espAmount} ESP)</span>
-                    </div>
-                  </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px dashed #cbd5e1', paddingTop: '10px', marginTop: '10px' }}>
+                  <span style={{ fontWeight: 800, color: 'var(--navy)' }}>{alreadyPaid ? 'Amount paid:' : 'Balance due (inc. VAT):'}</span>
+                  <span style={{ fontWeight: 900, color: '#15803d', fontSize: '1.2rem' }}>
+                    {formatGBP(alreadyPaid ? booking.paidAmount || booking.totalPrice : due)}
+                  </span>
                 </div>
-              </div>
-
-              {/* Payment Method Switcher Tabs */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '16px' }}>
-                <button
-                  type="button"
-                  onClick={() => { setPaymentMethod('paypal'); setErrorMsg(null); }}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: paymentMethod === 'paypal' ? '2px solid #0070ba' : '1px solid #cbd5e1',
-                    background: paymentMethod === 'paypal' ? '#f0f9ff' : '#ffffff',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    fontWeight: 700,
-                    fontSize: '0.84rem',
-                    color: paymentMethod === 'paypal' ? '#0070ba' : '#475569',
-                    transition: 'all 0.2s ease',
-                  }}
-                >
-                  <span>🅿️</span> PayPal &amp; Cards
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setPaymentMethod('espees'); setErrorMsg(null); }}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: paymentMethod === 'espees' ? '2px solid #d97706' : '1px solid #cbd5e1',
-                    background: paymentMethod === 'espees' ? '#fffbeb' : '#ffffff',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '6px',
-                    fontWeight: 700,
-                    fontSize: '0.84rem',
-                    color: paymentMethod === 'espees' ? '#b45309' : '#475569',
-                    transition: 'all 0.2s ease',
-                  }}
-                >
-                  <span>🪙</span> Pay with Espees ($)
-                </button>
               </div>
 
               {errorMsg && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '16px' }}>
+                <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem', marginBottom: '16px' }}>
                   ⚠️ {errorMsg}
                 </div>
               )}
 
-              {/* TAB 1: PAYPAL & DEBIT/CREDIT CARD */}
-              {paymentMethod === 'paypal' && (
+              {isCancelled ? (
+                <div role="status" style={{ background: '#f1f5f9', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '14px', fontSize: '0.88rem', color: 'var(--navy)' }}>
+                  This booking was cancelled, so there is nothing to pay.
+                </div>
+              ) : alreadyPaid ? (
+                <div role="status" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '14px', fontSize: '0.88rem', color: '#166534' }}>
+                  ✓ This booking is already paid. Thank you — there is nothing more to pay.
+                </div>
+              ) : (
                 <div>
                   <div style={{ textAlign: 'center', marginBottom: '12px', fontSize: '0.78rem', color: 'var(--slate-mid)' }}>
-                    🔒 256-Bit Secure PayPal & Card Checkout (GBP) · LICHT House Cleaning
+                    🔒 Secure checkout by PayPal (PayPal account or card, GBP)
                   </div>
                   <PayPalButtonContainer
-                    amount={booking.totalPrice}
                     bookingId={booking.id}
-                    serviceName={booking.serviceName}
+                    payToken={payToken}
                     onPaymentSuccess={handleSuccess}
                     onError={setErrorMsg}
                   />
-                </div>
-              )}
-
-              {/* TAB 2: ESPEES DIGITAL CURRENCY WALLET (WITH $ PRICES) */}
-              {paymentMethod === 'espees' && (
-                <div>
-                  {/* Option A: One-click Espees Web Payment Portal Button */}
-                  <div style={{ background: '#fef3c7', border: '1.5px solid #f59e0b', borderRadius: '12px', padding: '14px 16px', marginBottom: '16px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '0.85rem', fontWeight: 900, color: '#92400e' }}>
-                        🪙 Espees Official Web Portal Checkout
-                      </span>
-                      <span style={{ fontSize: '0.74rem', background: '#ffffff', color: '#b45309', padding: '2px 8px', borderRadius: '6px', fontWeight: 800, border: '1px solid #fde68a' }}>
-                        1 ESP = $1.00 USD
-                      </span>
-                    </div>
-                    <p style={{ fontSize: '0.78rem', color: '#78350f', margin: '0 0 12px 0', lineHeight: 1.45 }}>
-                      Launch the secure Espees payment interface to authorize <strong>${usdAmount} USD ({espAmount} ESP)</strong> directly using your KingsChat or Espees Wallet credentials.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleLaunchEspeesPortal}
-                      disabled={isInitiatingPortal}
-                      style={{
-                        width: '100%',
-                        padding: '11px',
-                        background: isInitiatingPortal ? '#94a3b8' : 'linear-gradient(135deg, #d97706 0%, #b45309 100%)',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '8px',
-                        fontWeight: 800,
-                        fontSize: '0.92rem',
-                        cursor: isInitiatingPortal ? 'not-allowed' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '8px',
-                        boxShadow: '0 4px 12px rgba(180, 83, 9, 0.25)',
-                      }}
-                    >
-                      {isInitiatingPortal ? (
-                        'Generating Espees Secure Portal...'
-                      ) : (
-                        <>
-                          <span>⚡</span> Pay via Espees Portal (${usdAmount} USD / {espAmount} ESP)
-                        </>
-                      )}
-                    </button>
-                    {portalUrl && (
-                      <div style={{ marginTop: '8px', textAlign: 'center', fontSize: '0.74rem' }}>
-                        <a href={portalUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#b45309', fontWeight: 700, textDecoration: 'underline' }}>
-                          Portal didn't open? Click here to pay →
-                        </a>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Option B: Direct Wallet Transfer */}
-                  <div style={{ background: '#fffbeb', border: '1px solid #fef3c7', borderRadius: '12px', padding: '14px 16px', marginBottom: '16px' }}>
-                    <div style={{ fontSize: '0.8rem', fontWeight: 800, color: '#92400e', marginBottom: '8px' }}>
-                      Or Transfer Directly via Espees Mobile App
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#ffffff', padding: '10px 12px', borderRadius: '8px', border: '1px solid #fde68a', marginBottom: '10px' }}>
-                      <div>
-                        <div style={{ fontSize: '0.72rem', color: '#78350f' }}>Merchant Wallet:</div>
-                        <div style={{ fontFamily: 'monospace', fontWeight: 900, color: '#92400e', fontSize: '1rem' }}>
-                          @{merchantWallet}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={handleCopyWallet}
-                        style={{
-                          background: copiedWallet ? '#15803d' : '#b45309',
-                          color: '#ffffff',
-                          border: 'none',
-                          padding: '6px 12px',
-                          borderRadius: '6px',
-                          fontSize: '0.76rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {copiedWallet ? '✓ Copied' : 'Copy Wallet'}
-                      </button>
-                    </div>
-
-                    <div style={{ fontSize: '0.76rem', color: '#78350f', lineHeight: 1.45 }}>
-                      Amount: <strong>${usdAmount} USD / {espAmount} ESP</strong> | Narration: <strong>{booking.id}</strong>
-                    </div>
-                  </div>
-
-                  {/* Confirmation Form */}
-                  <form onSubmit={handleEspeesConfirm}>
-                    <div className="form-group" style={{ marginBottom: '12px' }}>
-                      <label className="form-label" htmlFor="espees-sender" style={{ fontSize: '0.82rem' }}>
-                        Your Espees Username / Sender Wallet (Optional)
-                      </label>
-                      <input
-                        id="espees-sender"
-                        type="text"
-                        className="form-input"
-                        placeholder="e.g. @username"
-                        value={espeesSender}
-                        onChange={(e) => setEspeesSender(e.target.value)}
-                      />
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: '16px' }}>
-                      <label className="form-label" htmlFor="espees-ref" style={{ fontSize: '0.82rem' }}>
-                        Espees Transaction Reference / Payment Ref *
-                      </label>
-                      <input
-                        id="espees-ref"
-                        type="text"
-                        className="form-input"
-                        placeholder="e.g. 61a28ca663b0f2e92297f110c99176c9"
-                        value={espeesRef}
-                        onChange={(e) => setEspeesRef(e.target.value)}
-                        required
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmittingEspees}
-                      style={{
-                        width: '100%',
-                        padding: '12px',
-                        background: isSubmittingEspees ? '#cbd5e1' : '#15803d',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '10px',
-                        fontWeight: 800,
-                        fontSize: '0.95rem',
-                        cursor: isSubmittingEspees ? 'not-allowed' : 'pointer',
-                        boxShadow: '0 4px 12px rgba(21, 128, 61, 0.25)',
-                        transition: 'all 0.2s ease',
-                      }}
-                    >
-                      {isSubmittingEspees ? 'Verifying Espees Payment...' : `Confirm & Settle Balance ($${usdAmount} USD)`}
-                    </button>
-                  </form>
                 </div>
               )}
             </>
@@ -1238,6 +968,9 @@ export function BookingModal({
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [formError, setFormError] = useState('');
   const [confirmedBookingData, setConfirmedBookingData] = useState(null);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const submissionRef = useRef(null);
+  const bookingDialogRef = useRef(null);
 
   // Fresh form every time the modal opens (so one service's choices don't leak into the next).
   useEffect(() => {
@@ -1257,17 +990,22 @@ export function BookingModal({
     setFormError('');
     setIsProcessingPayment(false);
     setConfirmedBookingData(null);
+    setAcceptedTerms(false);
+    submissionRef.current = null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, service?.id]);
 
   const handleClose = () => {
     if (isProcessingPayment) return;
+    const hasEnteredData = step > 1 && step < 5 && (address.trim() || notes.trim() || phone.trim() || step > 2);
+    if (hasEnteredData && !window.confirm('Close the booking form? The details you entered will be lost.')) return;
     setStep(1);
     setConfirmedBookingData(null);
     onClose();
   };
 
   useEscapeToClose(isOpen, handleClose);
+  useFocusTrap(isOpen, bookingDialogRef);
 
   if (!isOpen) return null;
 
@@ -1301,43 +1039,32 @@ export function BookingModal({
   const handlePayLaterConfirm = async () => {
     if (isProcessingPayment) return;
     setFormError('');
-    const tempReference = newClientReference();
+    if (!acceptedTerms) {
+      setFormError('Please accept the terms and privacy notice to place your booking.');
+      return;
+    }
+    // Same key for every retry of this submission, so a retry after a timeout can't create a duplicate.
+    if (!submissionRef.current) submissionRef.current = newClientReference();
     const newBooking = {
-      // Temporary client reference — the server should assign the final booking ID,
-      // PIN and total (recalculated from serviceId/frequency/propertySize).
-      id: tempReference,
-      clientReference: tempReference,
-      paymentMethod: 'PayPal (Post-Service)',
-      paidAmount: 0,
-      paymentStatus: 'PENDING_PAYMENT',
-      serviceName: isCartBooking
-        ? `${cartItems.length} Cleaning Services (${cartItems.map(i => `${i.title} ×${i.quantity || 1}`).join(', ')})`
-        : service.title,
-      serviceId: service?.id || 'multi_cart',
+      clientReference: submissionRef.current,
+      serviceId: isCartBooking ? undefined : service?.id,
       cartItems: isCartBooking ? cartItems.map(i => ({ serviceId: i.serviceId, quantity: i.quantity || 1 })) : undefined,
       serviceImg: service?.img || cartItems[0]?.img || '/service_office.jpg',
       frequencyCode: frequency,
       propertySizeCode: propertySize,
-      frequency: frequency === 'weekly' ? 'Weekly Contract' : frequency === 'fortnightly' ? 'Fortnightly Service' : frequency === 'monthly' ? 'Monthly Service' : 'One-Off Clean',
-      propertySize: propertySize === 'compact' ? 'Compact Space (<1,500 sq ft)' : propertySize === 'standard' ? 'Standard Premises (1,500-3,500 sq ft)' : 'Large Complex (3,500+ sq ft)',
       date,
-      timeSlot: timeSlot === 'morning' ? 'Morning Window (08:00 – 12:00)' : timeSlot === 'afternoon' ? 'Afternoon Window (12:00 – 16:00)' : 'Evening Shift (18:00 – 22:00)',
+      timeSlot,
       address: `${address.trim()}, ${formatUkPostcode(postcode)}`,
       notes: notes.trim(),
-      totalPrice: grandTotal,
       clientName: clientName.trim(),
-      clientEmail: clientEmail.trim(),
       clientPhone: phone.trim(),
-      createdAt: new Date().toLocaleDateString('en-GB'),
-      status: 'Booking Requested (Pending Assignment)',
-      completionOtp: newCompletionPin(),
-      otpVerified: false,
+      termsAccepted: true,
     };
 
     setIsProcessingPayment(true);
     try {
       const saved = await onConfirmBooking(newBooking);
-      setConfirmedBookingData(saved || newBooking);
+      setConfirmedBookingData(saved);
       setStep(5);
     } catch (err) {
       setFormError(`Your booking has NOT been placed: ${err.message}`);
@@ -1348,9 +1075,9 @@ export function BookingModal({
 
   return (
     <div className="licht-modal-overlay" onClick={handleClose}>
-      <div role="dialog" aria-modal="true" className="licht-modal-box large-modal" onClick={(e) => e.stopPropagation()}>
+      <div ref={bookingDialogRef} role="dialog" aria-modal="true" aria-labelledby="booking-modal-title" className="licht-modal-box large-modal" onClick={(e) => e.stopPropagation()}>
         <div className="licht-modal-header">
-          <h2 className="licht-modal-title">
+          <h2 id="booking-modal-title" className="licht-modal-title">
             {step === 5 ? 'Booking Request Confirmed' : step === 4 ? 'Review & Confirm Request' : 'Book Professional Cleaning'}
           </h2>
           <button onClick={handleClose} className="licht-modal-close-btn" aria-label="Close">
@@ -1402,10 +1129,10 @@ export function BookingModal({
                 <div>
                   <div className="form-group">
                     <div className="form-label" id="booking-frequency-label">Select Cleaning Frequency</div>
-                    <div className="frequency-grid" role="group" aria-labelledby="booking-frequency-label">
+                    <div className="frequency-grid" role="radiogroup" aria-labelledby="booking-frequency-label">
                       <button
                         type="button"
-                        aria-pressed={frequency === 'one-off'}
+                        role="radio" aria-checked={frequency === 'one-off'}
                         className={`frequency-card-btn ${frequency === 'one-off' ? 'selected' : ''}`}
                         onClick={() => setFrequency('one-off')}
                       >
@@ -1415,7 +1142,7 @@ export function BookingModal({
 
                       <button
                         type="button"
-                        aria-pressed={frequency === 'weekly'}
+                        role="radio" aria-checked={frequency === 'weekly'}
                         className={`frequency-card-btn ${frequency === 'weekly' ? 'selected' : ''}`}
                         onClick={() => setFrequency('weekly')}
                       >
@@ -1425,7 +1152,7 @@ export function BookingModal({
 
                       <button
                         type="button"
-                        aria-pressed={frequency === 'fortnightly'}
+                        role="radio" aria-checked={frequency === 'fortnightly'}
                         className={`frequency-card-btn ${frequency === 'fortnightly' ? 'selected' : ''}`}
                         onClick={() => setFrequency('fortnightly')}
                       >
@@ -1435,7 +1162,7 @@ export function BookingModal({
 
                       <button
                         type="button"
-                        aria-pressed={frequency === 'monthly'}
+                        role="radio" aria-checked={frequency === 'monthly'}
                         className={`frequency-card-btn ${frequency === 'monthly' ? 'selected' : ''}`}
                         onClick={() => setFrequency('monthly')}
                       >
@@ -1447,10 +1174,10 @@ export function BookingModal({
 
                   <div className="form-group">
                     <div className="form-label" id="booking-size-label">Facility / Property Scale</div>
-                    <div className="frequency-grid" role="group" aria-labelledby="booking-size-label">
+                    <div className="frequency-grid" role="radiogroup" aria-labelledby="booking-size-label">
                       <button
                         type="button"
-                        aria-pressed={propertySize === 'compact'}
+                        role="radio" aria-checked={propertySize === 'compact'}
                         className={`frequency-card-btn ${propertySize === 'compact' ? 'selected' : ''}`}
                         onClick={() => setPropertySize('compact')}
                       >
@@ -1460,7 +1187,7 @@ export function BookingModal({
 
                       <button
                         type="button"
-                        aria-pressed={propertySize === 'standard'}
+                        role="radio" aria-checked={propertySize === 'standard'}
                         className={`frequency-card-btn ${propertySize === 'standard' ? 'selected' : ''}`}
                         onClick={() => setPropertySize('standard')}
                       >
@@ -1470,7 +1197,7 @@ export function BookingModal({
 
                       <button
                         type="button"
-                        aria-pressed={propertySize === 'large'}
+                        role="radio" aria-checked={propertySize === 'large'}
                         className={`frequency-card-btn ${propertySize === 'large' ? 'selected' : ''}`}
                         onClick={() => setPropertySize('large')}
                       >
@@ -1645,7 +1372,7 @@ export function BookingModal({
                       </div>
                       <div>
                         <span style={{ color: 'var(--slate-mid)' }}>Date & Window: </span>
-                        <strong>{date} ({timeSlot})</strong>
+                        <strong>{formatDisplayDate(date)} · {timeSlot === 'morning' ? '08:00–12:00' : timeSlot === 'afternoon' ? '12:00–16:00' : '18:00–22:00'}</strong>
                       </div>
                       <div>
                         <span style={{ color: 'var(--slate-mid)' }}>Contact Phone: </span>
@@ -1653,7 +1380,7 @@ export function BookingModal({
                       </div>
                       <div style={{ gridColumn: 'span 2' }}>
                         <span style={{ color: 'var(--slate-mid)' }}>Address: </span>
-                        <strong>{address}, {postcode}</strong>
+                        <strong>{address}, {formatUkPostcode(postcode)}</strong>
                       </div>
                       {notes && (
                         <div style={{ gridColumn: 'span 2' }}>
@@ -1664,10 +1391,24 @@ export function BookingModal({
                     </div>
                   </div>
 
+                  <label htmlFor="booking-terms" style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', fontSize: '0.85rem', color: 'var(--navy)', marginBottom: '14px', cursor: 'pointer' }}>
+                    <input
+                      id="booking-terms"
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      onChange={(e) => setAcceptedTerms(e.target.checked)}
+                      style={{ width: '20px', height: '20px', marginTop: '1px', flexShrink: 0 }}
+                    />
+                    <span>
+                      I accept the <a href="/#terms" target="_blank" rel="noopener noreferrer">Terms of Service</a> and have read the{' '}
+                      <a href="/#privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>, which explains how my details are used.
+                    </span>
+                  </label>
+
                   <button
                     type="button"
                     onClick={handlePayLaterConfirm}
-                    disabled={isProcessingPayment}
+                    disabled={isProcessingPayment || !acceptedTerms}
                     aria-busy={isProcessingPayment}
                     className="service-book-btn"
                     style={{ width: '100%', padding: '15px', fontSize: '0.98rem', background: '#0f766e', cursor: isProcessingPayment ? 'wait' : 'pointer', opacity: isProcessingPayment ? 0.7 : 1, fontWeight: 800 }}
@@ -1753,7 +1494,7 @@ export function BookingModal({
               {/* SERVICE COMPLETION VERIFICATION OTP BOX */}
               <div style={{
                 background: '#f0fdfa',
-                border: '2px dashed #0d9488',
+                border: '2px dashed #0f766e',
                 borderRadius: '16px',
                 padding: '20px 24px',
                 textAlign: 'center',
@@ -1776,7 +1517,7 @@ export function BookingModal({
                   <strong>Service:</strong> {confirmedBookingData?.serviceName}
                 </div>
                 <div style={{ fontSize: '0.85rem', marginBottom: '8px' }}>
-                  <strong>Scheduled Date:</strong> {confirmedBookingData?.date} ({confirmedBookingData?.timeSlot})
+                  <strong>Scheduled Date:</strong> {formatDisplayDate(confirmedBookingData?.date)} ({confirmedBookingData?.timeSlot})
                 </div>
                 <div style={{ fontSize: '0.85rem', marginBottom: '8px' }}>
                   <strong>Location:</strong> {confirmedBookingData?.address}
@@ -1785,7 +1526,7 @@ export function BookingModal({
                   <strong>Payment Terms:</strong> Settle after cleaning via secure PayPal email link
                 </div>
                 <div style={{ fontSize: '0.85rem' }}>
-                  <strong>Total Amount:</strong> £{confirmedBookingData?.totalPrice} (inc. VAT) · Status: <span style={{ color: '#d97706', fontWeight: 700 }}>Payment Due After Service (£0.00 Charged Today)</span>
+                  <strong>Total Amount:</strong> {formatGBP(confirmedBookingData?.totalPrice)} (inc. VAT) · Status: <span style={{ color: '#d97706', fontWeight: 700 }}>Payment Due After Service (£0.00 Charged Today)</span>
                 </div>
               </div>
 
@@ -1827,7 +1568,9 @@ export function CartDrawer({
   onClearCart,
   onProceedCheckout,
 }) {
+  const cartRef = useRef(null);
   useEscapeToClose(isOpen, onClose);
+  useFocusTrap(isOpen, cartRef);
 
   if (!isOpen) return null;
 
@@ -1836,7 +1579,7 @@ export function CartDrawer({
 
   return (
     <div className="cart-drawer-overlay" onClick={onClose}>
-      <div className="cart-drawer-panel" role="dialog" aria-modal="true" aria-label="Cleaning cart" onClick={(e) => e.stopPropagation()}>
+      <div ref={cartRef} className="cart-drawer-panel" role="dialog" aria-modal="true" aria-label="Cleaning cart" onClick={(e) => e.stopPropagation()}>
         <div className="cart-drawer-header">
           <h3 className="cart-drawer-title">
             <span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg></span> Cleaning Cart ({cart.length})
@@ -1962,7 +1705,10 @@ export function MyBookingsModal({
   onCancelBooking,
   onBookNew,
   onBookingPaid,
+  fromCache = false,
+  onRefresh,
 }) {
+  const myBookingsDialogRef = useRef(null);
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'active' | 'completed'
   const [selectedReceiptBooking, setSelectedReceiptBooking] = useState(null);
   const [feedbackBooking, setFeedbackBooking] = useState(null);
@@ -1971,7 +1717,8 @@ export function MyBookingsModal({
   const [feedbackNotice, setFeedbackNotice] = useState('');
   const [payPalModalBooking, setPayPalModalBooking] = useState(null);
 
-  useEscapeToClose(isOpen, onClose);
+  useEscapeToClose(isOpen && !payPalModalBooking, onClose);
+  useFocusTrap(isOpen && !payPalModalBooking, myBookingsDialogRef);
 
   if (!isOpen) return null;
 
@@ -2007,13 +1754,13 @@ export function MyBookingsModal({
 
   return (
     <div className="licht-modal-overlay" onClick={onClose}>
-      <div role="dialog" aria-modal="true" className="licht-modal-box large-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '780px' }}>
+      <div ref={myBookingsDialogRef} role="dialog" aria-modal="true" aria-labelledby="my-bookings-title" className="licht-modal-box large-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '780px' }}>
         <div className="licht-modal-header" style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-light)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <span style={{ fontSize: '1.4rem' }}>📅</span>
             <div>
-              <h2 className="licht-modal-title" style={{ margin: 0, fontSize: '1.25rem' }}>
-                My Cleaning Reservations &amp; Service History
+              <h2 id="my-bookings-title" className="licht-modal-title" style={{ margin: 0, fontSize: '1.25rem' }}>
+                My bookings
               </h2>
               <div style={{ fontSize: '0.8rem', color: 'var(--slate-mid)', marginTop: '2px' }}>
                 Track upcoming appointments, view verified completed cleans, and download VAT receipts.
@@ -2024,6 +1771,15 @@ export function MyBookingsModal({
             ✕
           </button>
         </div>
+
+        {fromCache && (
+          <div role="status" style={{ background: '#fffbeb', borderBottom: '1px solid #fcd34d', color: '#92400e', padding: '10px 24px', fontSize: '0.84rem', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span>We couldn't reach the server, so this is the last copy saved on this device. It may be out of date.</span>
+            {onRefresh && (
+              <button type="button" onClick={onRefresh} className="admin-chip-btn" style={{ padding: '4px 10px' }}>Try again</button>
+            )}
+          </div>
+        )}
 
         {/* ── SUB-TABS: ALL / ACTIVE / COMPLETED ── */}
         <div style={{
@@ -2155,7 +1911,9 @@ export function MyBookingsModal({
               {displayedList.map((b) => {
                 const isCompleted = isCompletedBooking(b);
                 const isCancelled = isCancelledBooking(b);
-                const isUnpaid = !isCancelled && (!b.paidAmount || b.paidAmount === 0 || (b.status || '').toLowerCase().includes('pay after service') || (b.status || '').toLowerCase().includes('unpaid'));
+                const payState = String(b.paymentStatus || '').toUpperCase();
+                const isRefunded = payState.includes('REFUNDED');
+                const isUnpaid = !isCancelled && !isRefunded && payState !== 'INVOICED' && balanceDue(b) > 0;
 
                 return (
                   <div
@@ -2205,7 +1963,7 @@ export function MyBookingsModal({
                     <h4 className="booking-card-title">{b.serviceName}</h4>
 
                     <div className="booking-card-meta">
-                      🗓 <strong>Scheduled:</strong> {b.date} · {b.timeSlot}
+                      🗓 <strong>Scheduled:</strong> {formatDisplayDate(b.date)} · {b.timeSlot}
                       {b.completedAt && (
                         <span style={{ marginLeft: '12px', color: '#15803d', fontWeight: 600 }}>
                           • <strong>Completed At:</strong> {b.completedAt}
@@ -2237,7 +1995,7 @@ export function MyBookingsModal({
                             <span>🛡️</span> Service Completed &amp; Authenticated On-Site
                           </div>
                           <div style={{ fontSize: '0.74rem', color: '#047857', marginTop: '2px' }}>
-                            Security OTP <code>{b.completionOtp || '5829'}</code> was verified by the DBS-vetted operative.
+                            Your completion PIN was verified by the DBS-vetted operative.
                           </div>
                         </div>
                         <span style={{
@@ -2287,20 +2045,28 @@ export function MyBookingsModal({
                         <div style={{ fontWeight: '800', color: 'var(--navy)', fontSize: '1.05rem' }}>
                           {formatGBP(b.totalPrice || b.paidAmount)} <span style={{ fontSize: '0.72rem', color: 'var(--slate-mid)', fontWeight: 'normal' }}>(inc. VAT)</span>
                         </div>
-                        {isUnpaid ? (
-                          <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '10px', background: '#fef3c7', color: '#b45309', border: '1px solid #fde047' }}>
-                            ⏳ Payment Due ({formatGBP(b.totalPrice)})
+                        {isCancelled ? null : isRefunded ? (
+                          <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '10px', background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1' }}>
+                            {payState === 'PARTIALLY_REFUNDED' ? 'Partly refunded' : 'Refunded'}
+                          </span>
+                        ) : payState === 'INVOICED' ? (
+                          <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '10px', background: '#eff6ff', color: '#1e40af', border: '1px solid #bfdbfe' }}>
+                            Invoice sent
+                          </span>
+                        ) : isUnpaid ? (
+                          <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '10px', background: '#fef3c7', color: '#92400e', border: '1px solid #fde047' }}>
+                            {isCompleted ? `Payment due: ${formatGBP(balanceDue(b))}` : 'Pay after your clean'}
                           </span>
                         ) : (
                           <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '10px', background: '#dcfce7', color: '#15803d', border: '1px solid #86efac' }}>
-                            ✓ Paid ({b.paymentMethod?.includes('PayPal') ? 'PayPal' : 'Card'})
+                            ✓ Paid
                           </span>
                         )}
                       </div>
 
                       <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                         {/* Live PayPal Post-Service Settlement Button */}
-                        {isUnpaid && (
+                        {isUnpaid && isCompleted && (
                           <button
                             type="button"
                             onClick={() => setPayPalModalBooking(b)}
@@ -2430,7 +2196,7 @@ export function MyBookingsModal({
             style={{ maxWidth: '560px', background: '#ffffff', padding: '0', borderRadius: '16px', overflow: 'hidden' }}
           >
             {/* Header */}
-            <div style={{ background: '#10264A', padding: '24px', color: '#ffffff', borderBottom: '3px solid #1599AC' }}>
+            <div style={{ background: '#10264A', padding: '24px', color: '#ffffff', borderBottom: '3px solid #0e7c8c' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                 <div>
                   <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, letterSpacing: '0.04em' }}>
@@ -2485,7 +2251,7 @@ export function MyBookingsModal({
                   <strong>Address:</strong> {selectedReceiptBooking.address}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '2px' }}>
-                  <strong>Date Scheduled:</strong> {selectedReceiptBooking.date} ({selectedReceiptBooking.timeSlot})
+                  <strong>Date Scheduled:</strong> {formatDisplayDate(selectedReceiptBooking.date)} ({selectedReceiptBooking.timeSlot})
                 </div>
                 {selectedReceiptBooking.completedAt && (
                   <div style={{ fontSize: '0.8rem', color: '#15803d', marginTop: '2px', fontWeight: 600 }}>
@@ -2664,7 +2430,6 @@ export function MyBookingsModal({
         booking={payPalModalBooking}
         onPaymentSuccess={(updatedBooking) => {
           if (onBookingPaid) onBookingPaid(updatedBooking);
-          setPayPalModalBooking(null);
         }}
       />
     </div>

@@ -35,6 +35,7 @@ import {
   apiRegister,
   apiLogout,
   apiFetchMyBookings,
+  SESSION_EXPIRED_EVENT,
   apiCreateBooking,
   apiCancelBooking,
   apiSubmitQuote,
@@ -75,7 +76,13 @@ export default function App() {
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('licht_cart');
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      // Never trust stored quantities: clamp to 1..MAX_CART_QUANTITY (the server re-checks too).
+      return Array.isArray(parsed)
+        ? parsed
+            .filter((i) => i && i.serviceId)
+            .map((i) => ({ ...i, quantity: Math.max(1, Math.min(MAX_CART_QUANTITY, parseInt(i.quantity, 10) || 1)) }))
+        : [];
     } catch {
       return [];
     }
@@ -109,17 +116,21 @@ export default function App() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [myBookingsModalOpen, setMyBookingsModalOpen] = useState(false);
   const [directPayBooking, setDirectPayBooking] = useState(null);
+  const [directPayToken, setDirectPayToken] = useState(null);
+  const [bookingsFromCache, setBookingsFromCache] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
   // Handle direct PayPal payment links from email (e.g. ?pay=LICHT-BK-1234 or #pay=LICHT-BK-1234)
   useEffect(() => {
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      const payId = urlParams.get('pay') || (window.location.hash.startsWith('#pay=') ? window.location.hash.replace('#pay=', '') : null);
+      const payId = urlParams.get('pay') || (window.location.hash.startsWith('#pay=') ? window.location.hash.replace('#pay=', '').split('&')[0] : null);
+      const payToken = urlParams.get('t') || null;
       if (payId) {
         // Payment links must always load the booking (and amount) from the server.
-        apiFetchBookingById(payId).then((b) => {
+        apiFetchBookingById(payId, payToken).then((b) => {
           if (b) {
+            setDirectPayToken(payToken);
             setDirectPayBooking(b);
           } else {
             showToast('We could not find that payment link. Please contact us or use the link in your latest email.');
@@ -192,14 +203,37 @@ export default function App() {
   }, []);
 
   // Fetch client bookings from backend when user is logged in
-  useEffect(() => {
-    if (user?.email) {
-      apiFetchMyBookings(user.email).then(({ bookings: fetched, fromCache }) => {
-        setBookings(fetched);
-        if (!fromCache) localStorage.setItem('licht_bookings', JSON.stringify(fetched));
-      });
-    }
+  const refreshMyBookings = React.useCallback(() => {
+    if (!user?.email) return;
+    apiFetchMyBookings(user.email).then(({ bookings: fetched, fromCache }) => {
+      setBookings(fetched);
+      setBookingsFromCache(Boolean(fromCache));
+      if (!fromCache) localStorage.setItem('licht_bookings', JSON.stringify(fetched));
+    });
   }, [user]);
+
+  useEffect(() => {
+    refreshMyBookings();
+  }, [refreshMyBookings]);
+
+  // Refetch every time My bookings is opened, so the list is current.
+  useEffect(() => {
+    if (myBookingsModalOpen) refreshMyBookings();
+  }, [myBookingsModalOpen, refreshMyBookings]);
+
+  // The server rejected the saved sign-in (expired or revoked): clear it and ask the user to sign in again.
+  useEffect(() => {
+    const onExpired = () => {
+      setUser(null);
+      localStorage.removeItem('licht_user');
+      localStorage.removeItem('licht_admin_auth');
+      setAuthMessage('Your session has expired. Please sign in again.');
+      setAuthMode('login');
+      setAuthModalOpen(true);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   const navigateTo = (page, sectionId = null) => {
     setCurrentPage(page);
@@ -426,6 +460,7 @@ export default function App() {
   };
 
   const handleCancelBooking = async (bookingId) => {
+    if (!window.confirm(`Cancel booking ${bookingId}? This can't be undone.`)) return;
     try {
       await apiCancelBooking(bookingId);
     } catch (e) {
@@ -492,6 +527,9 @@ export default function App() {
 
   return (
     <div className="licht-editorial-app">
+      <a href="#main-content" className="skip-link" onClick={(e) => { e.preventDefault(); const m = document.getElementById('main-content'); if (m) { m.focus(); m.scrollIntoView(); } }}>
+        Skip to main content
+      </a>
       {/* ── 1. FIXED FLOATING NAVIGATION BAR ── */}
       <header className={`header-wrapper ${scrolled ? 'scrolled' : ''}`}>
         <nav className="nav-bar" aria-label="Main Navigation">
@@ -643,7 +681,9 @@ export default function App() {
           {/* Hamburger Menu Toggle Button (Visible exclusively on mobile/tablet right side) */}
           <button
             className={`nav-mobile-toggle ${mobileMenuOpen ? 'active' : ''}`}
-            aria-label="Toggle Navigation Menu"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
             <span />
@@ -659,7 +699,7 @@ export default function App() {
                 onClick={() => setMobileMenuOpen(false)}
                 aria-hidden="true"
               />
-              <div className="mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
+              <div id="mobile-nav-drawer" className="mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
                 <ul className="mobile-links-list">
                   <li>
                     <button
@@ -796,10 +836,12 @@ export default function App() {
       {currentPage === 'privacy' || currentPage === 'terms' ? (
         <LegalPage page={currentPage} onNavigate={navigateTo} />
       ) : currentPage === 'about' ? (
-        <AboutPage onNavigate={navigateTo} onInitiateBooking={handleInitiateBooking} />
+        <main id="main-content" tabIndex={-1}>
+          <AboutPage onNavigate={navigateTo} onInitiateBooking={handleInitiateBooking} />
+        </main>
       ) : (
         /* ── HOME PAGE CONTENT ── */
-        <main>
+        <main id="main-content" tabIndex={-1}>
           {/* ── HERO SECTION (EDITORIAL ARCHITECTURAL FRAME) ── */}
           {/* ── HERO SECTION (NOVA-STYLE REFERENCE DESIGN) ── */}
           <section id="hero" className="hero-wrapper" aria-label="Hero Section">
@@ -871,7 +913,7 @@ export default function App() {
                         <img src="/service_office.jpg" alt="Service Preview" />
                       </div>
                     </div>
-                    <h3 className="nova-card-title">Feels Effortless</h3>
+                    <h2 className="nova-card-title">Feels Effortless</h2>
                     <p className="nova-card-desc">
                       Fits around your day.
                     </p>
@@ -908,7 +950,7 @@ export default function App() {
                         />
                         <defs>
                           <linearGradient id="dialTealGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                            <stop offset="0%" stopColor="#1599ac" />
+                            <stop offset="0%" stopColor="#0e7c8c" />
                             <stop offset="100%" stopColor="#2ab5c0" />
                           </linearGradient>
                         </defs>
@@ -985,7 +1027,7 @@ export default function App() {
                   <div className="tri-card-gradient" />
                   <div className="tri-card-info">
                     <div className="tri-card-category">Glass &amp; Partition Care</div>
-                    <h3 className="tri-card-title">Commercial Glass &amp; Facade Maintenance</h3>
+                    <h2 className="tri-card-title">Commercial Glass &amp; Facade Maintenance</h2>
                   </div>
                 </div>
 
@@ -998,7 +1040,7 @@ export default function App() {
                   <div className="tri-card-gradient" />
                   <div className="tri-card-info">
                     <div className="tri-card-category">Workplace Hygiene</div>
-                    <h3 className="tri-card-title">Office Desks &amp; Boardroom Detailing</h3>
+                    <h2 className="tri-card-title">Office Desks &amp; Boardroom Detailing</h2>
                   </div>
                 </div>
 
@@ -1011,7 +1053,7 @@ export default function App() {
                   <div className="tri-card-gradient" />
                   <div className="tri-card-info">
                     <div className="tri-card-category">Residential Excellence</div>
-                    <h3 className="tri-card-title">Meticulous Domestic Living Care</h3>
+                    <h2 className="tri-card-title">Meticulous Domestic Living Care</h2>
                   </div>
                 </div>
               </div>
@@ -1087,7 +1129,7 @@ export default function App() {
                       <span className="pillar-icon" aria-hidden="true">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{card.icon}</svg>
                       </span>
-                      <h3 className="pillar-title">{card.title}</h3>
+                      <h2 className="pillar-title">{card.title}</h2>
                       <p className="pillar-desc">{card.desc}</p>
                       <span className="pillar-cta">
                         Book this service
@@ -1723,6 +1765,10 @@ export default function App() {
         setMode={setAuthMode}
         message={authMessage}
         onLogin={handleLogin}
+        onSessionStart={(u) => {
+          startSession(u);
+          showToast('Password updated. You are now signed in.');
+        }}
         onRegister={handleRegister}
         onOpenPrivacy={() => {
           setAuthModalOpen(false);
@@ -1771,6 +1817,8 @@ export default function App() {
         }
         onCancelBooking={handleCancelBooking}
         onBookingPaid={handleBookingPaid}
+        fromCache={bookingsFromCache}
+        onRefresh={refreshMyBookings}
         onBookNew={() => {
           navigateTo('home', 'services');
         }}
@@ -1781,9 +1829,9 @@ export default function App() {
         isOpen={Boolean(directPayBooking)}
         onClose={() => setDirectPayBooking(null)}
         booking={directPayBooking}
+        payToken={directPayToken}
         onPaymentSuccess={(updated) => {
           handleBookingPaid(updated);
-          setDirectPayBooking(null);
         }}
       />
     </div>
