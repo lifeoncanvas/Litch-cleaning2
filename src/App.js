@@ -859,15 +859,14 @@ export default function App() {
                   <div>
                     <div className="nova-kicker">STANDARDS, NATURALLY</div>
                     <h1 className="nova-headline">
-                      Meet Licht.<br />
-                      Cleaning That<br />
-                      Moves With You.
+                      Spotless Spaces.<br />
+                      Every Time.
                     </h1>
                     <button
-                      onClick={() => navigateTo('home', 'quote')}
+                      onClick={() => navigateTo('home', 'services')}
                       className="nova-cta-btn"
                     >
-                      Get Early Access
+                      Book a Clean
                     </button>
                   </div>
 

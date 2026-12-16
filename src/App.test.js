@@ -23,7 +23,7 @@ beforeEach(() => {
 
 test('home page renders the service catalogue', () => {
   render(<App />);
-  expect(screen.getByText(/Meet Licht\./i)).toBeInTheDocument();
+  expect(screen.getByText(/Spotless Spaces\./i)).toBeInTheDocument();
   expect(screen.getAllByText('Book Now')).toHaveLength(8);
 });
 
