@@ -35,6 +35,7 @@ import {
   apiRegister,
   apiLogout,
   apiFetchMyBookings,
+  SESSION_EXPIRED_EVENT,
   apiCreateBooking,
   apiCancelBooking,
   apiSubmitQuote,
@@ -49,6 +50,7 @@ import { validateQuoteForm } from './utils/validation';
 export default function App() {
   const [currentPage, setCurrentPage] = useState('home'); // 'home' | 'about' | 'privacy' | 'terms' | 'admin'
   const [scrolled, setScrolled] = useState(false);
+  const [activeSector, setActiveSector] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [serviceFilter, setServiceFilter] = useState('all');
   const [quoteTab, setQuoteTab] = useState('general'); // 'general' | 'corporate'
@@ -74,7 +76,13 @@ export default function App() {
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('licht_cart');
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      // Never trust stored quantities: clamp to 1..MAX_CART_QUANTITY (the server re-checks too).
+      return Array.isArray(parsed)
+        ? parsed
+            .filter((i) => i && i.serviceId)
+            .map((i) => ({ ...i, quantity: Math.max(1, Math.min(MAX_CART_QUANTITY, parseInt(i.quantity, 10) || 1)) }))
+        : [];
     } catch {
       return [];
     }
@@ -108,17 +116,21 @@ export default function App() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [myBookingsModalOpen, setMyBookingsModalOpen] = useState(false);
   const [directPayBooking, setDirectPayBooking] = useState(null);
+  const [directPayToken, setDirectPayToken] = useState(null);
+  const [bookingsFromCache, setBookingsFromCache] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
 
   // Handle direct PayPal payment links from email (e.g. ?pay=LICHT-BK-1234 or #pay=LICHT-BK-1234)
   useEffect(() => {
     try {
       const urlParams = new URLSearchParams(window.location.search);
-      const payId = urlParams.get('pay') || (window.location.hash.startsWith('#pay=') ? window.location.hash.replace('#pay=', '') : null);
+      const payId = urlParams.get('pay') || (window.location.hash.startsWith('#pay=') ? window.location.hash.replace('#pay=', '').split('&')[0] : null);
+      const payToken = urlParams.get('t') || null;
       if (payId) {
         // Payment links must always load the booking (and amount) from the server.
-        apiFetchBookingById(payId).then((b) => {
+        apiFetchBookingById(payId, payToken).then((b) => {
           if (b) {
+            setDirectPayToken(payToken);
             setDirectPayBooking(b);
           } else {
             showToast('We could not find that payment link. Please contact us or use the link in your latest email.');
@@ -191,14 +203,37 @@ export default function App() {
   }, []);
 
   // Fetch client bookings from backend when user is logged in
-  useEffect(() => {
-    if (user?.email) {
-      apiFetchMyBookings(user.email).then(({ bookings: fetched, fromCache }) => {
-        setBookings(fetched);
-        if (!fromCache) localStorage.setItem('licht_bookings', JSON.stringify(fetched));
-      });
-    }
+  const refreshMyBookings = React.useCallback(() => {
+    if (!user?.email) return;
+    apiFetchMyBookings(user.email).then(({ bookings: fetched, fromCache }) => {
+      setBookings(fetched);
+      setBookingsFromCache(Boolean(fromCache));
+      if (!fromCache) localStorage.setItem('licht_bookings', JSON.stringify(fetched));
+    });
   }, [user]);
+
+  useEffect(() => {
+    refreshMyBookings();
+  }, [refreshMyBookings]);
+
+  // Refetch every time My bookings is opened, so the list is current.
+  useEffect(() => {
+    if (myBookingsModalOpen) refreshMyBookings();
+  }, [myBookingsModalOpen, refreshMyBookings]);
+
+  // The server rejected the saved sign-in (expired or revoked): clear it and ask the user to sign in again.
+  useEffect(() => {
+    const onExpired = () => {
+      setUser(null);
+      localStorage.removeItem('licht_user');
+      localStorage.removeItem('licht_admin_auth');
+      setAuthMessage('Your session has expired. Please sign in again.');
+      setAuthMode('login');
+      setAuthModalOpen(true);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, []);
 
   const navigateTo = (page, sectionId = null) => {
     setCurrentPage(page);
@@ -425,6 +460,7 @@ export default function App() {
   };
 
   const handleCancelBooking = async (bookingId) => {
+    if (!window.confirm(`Cancel booking ${bookingId}? This can't be undone.`)) return;
     try {
       await apiCancelBooking(bookingId);
     } catch (e) {
@@ -475,52 +511,7 @@ export default function App() {
 
   // Render Admin Portal if navigating to /admin (UI gate only — the backend enforces admin rights)
   if (currentPage === 'admin') {
-    if (!isAdmin) {
-      return (
-        <div style={{ minHeight: '85vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '40px', textAlign: 'center', background: '#f8fafc' }}>
-          <div style={{ maxWidth: '440px', background: '#fff', padding: '36px', borderRadius: '18px', boxShadow: '0 4px 20px rgba(0,0,0,0.06)', border: '1px solid #e2e8f0' }}>
-            <div style={{ display: 'inline-flex', padding: '14px', background: 'rgba(16, 38, 74, 0.06)', borderRadius: '50%', color: 'var(--navy)', marginBottom: '8px' }}>
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-              </svg>
-            </div>
-            <h2 style={{ color: '#10264A', fontSize: '1.4rem', marginTop: '14px', marginBottom: '8px' }}>Restricted Operations Portal</h2>
-            <p style={{ color: '#64748b', fontSize: '0.88rem', lineHeight: 1.6, marginBottom: '22px' }}>
-              This area is restricted to Licht Marketing administrators.
-            </p>
-            <button
-              onClick={() => {
-                navigateTo('home');
-                setAuthMode('login');
-                setAuthMessage('Sign in with your administrator account to access Operations Admin');
-                setAuthModalOpen(true);
-              }}
-              style={{
-                width: '100%',
-                background: 'var(--navy)',
-                color: '#fff',
-                border: 'none',
-                padding: '12px 20px',
-                borderRadius: '10px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                fontSize: '0.9rem'
-              }}
-            >
-              Sign In as Administrator
-            </button>
-            <button
-              onClick={() => navigateTo('home')}
-              style={{ background: 'none', border: 'none', color: 'var(--teal)', marginTop: '16px', cursor: 'pointer', fontWeight: 600, fontSize: '0.84rem' }}
-            >
-              Return to Main Website
-            </button>
-          </div>
-        </div>
-      );
-    }
-
+    // The portal shows its own admin email/password sign-in until an admin is signed in.
     return (
       <AdminPortal
         onExit={() => navigateTo('home')}
@@ -536,6 +527,9 @@ export default function App() {
 
   return (
     <div className="licht-editorial-app">
+      <a href="#main-content" className="skip-link" onClick={(e) => { e.preventDefault(); const m = document.getElementById('main-content'); if (m) { m.focus(); m.scrollIntoView(); } }}>
+        Skip to main content
+      </a>
       {/* ── 1. FIXED FLOATING NAVIGATION BAR ── */}
       <header className={`header-wrapper ${scrolled ? 'scrolled' : ''}`}>
         <nav className="nav-bar" aria-label="Main Navigation">
@@ -546,12 +540,16 @@ export default function App() {
             title="Licht Marketing Home"
             style={{ border: 'none', cursor: 'pointer' }}
           >
-            {/* EXACT LICHT MARKETING LOGO — 100% UNTOUCHED ORIGINAL */}
-            <img
-              src="/licht-logo.png"
-              alt="LICHT MARKETING - Home & Corporate Cleaning"
-              className="brand-logo-img"
-            />
+            {/* EXACT LICHT MARKETING LOGO — original file untouched; the navbar
+                hides its small built-in tagline and redraws it larger as text */}
+            <span className="brand-logo-wrap">
+              <img
+                src="/licht-logo.png"
+                alt="LICHT MARKETING - Home & Corporate Cleaning"
+                className="brand-logo-img"
+              />
+              <span className="brand-logo-tagline" aria-hidden="true">Home &amp; Corporate Cleaning</span>
+            </span>
           </button>
 
           {/* Desktop Navigation Links */}
@@ -683,7 +681,9 @@ export default function App() {
           {/* Hamburger Menu Toggle Button (Visible exclusively on mobile/tablet right side) */}
           <button
             className={`nav-mobile-toggle ${mobileMenuOpen ? 'active' : ''}`}
-            aria-label="Toggle Navigation Menu"
+            aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-nav-drawer"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
           >
             <span />
@@ -699,7 +699,7 @@ export default function App() {
                 onClick={() => setMobileMenuOpen(false)}
                 aria-hidden="true"
               />
-              <div className="mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
+              <div id="mobile-nav-drawer" className="mobile-nav-drawer" onClick={(e) => e.stopPropagation()}>
                 <ul className="mobile-links-list">
                   <li>
                     <button
@@ -836,10 +836,12 @@ export default function App() {
       {currentPage === 'privacy' || currentPage === 'terms' ? (
         <LegalPage page={currentPage} onNavigate={navigateTo} />
       ) : currentPage === 'about' ? (
-        <AboutPage onNavigate={navigateTo} onInitiateBooking={handleInitiateBooking} />
+        <main id="main-content" tabIndex={-1}>
+          <AboutPage onNavigate={navigateTo} onInitiateBooking={handleInitiateBooking} />
+        </main>
       ) : (
         /* ── HOME PAGE CONTENT ── */
-        <main>
+        <main id="main-content" tabIndex={-1}>
           {/* ── HERO SECTION (EDITORIAL ARCHITECTURAL FRAME) ── */}
           {/* ── HERO SECTION (NOVA-STYLE REFERENCE DESIGN) ── */}
           <section id="hero" className="hero-wrapper" aria-label="Hero Section">
@@ -857,15 +859,14 @@ export default function App() {
                   <div>
                     <div className="nova-kicker">STANDARDS, NATURALLY</div>
                     <h1 className="nova-headline">
-                      Meet Licht.<br />
-                      Cleaning That<br />
-                      Moves With You.
+                      Spotless Spaces.<br />
+                      Every Time.
                     </h1>
                     <button
-                      onClick={() => navigateTo('home', 'quote')}
+                      onClick={() => navigateTo('home', 'services')}
                       className="nova-cta-btn"
                     >
-                      Get Early Access
+                      Book a Clean
                     </button>
                   </div>
 
@@ -911,9 +912,9 @@ export default function App() {
                         <img src="/service_office.jpg" alt="Service Preview" />
                       </div>
                     </div>
-                    <h3 className="nova-card-title">Feels Effortless</h3>
+                    <h2 className="nova-card-title">Feels Effortless</h2>
                     <p className="nova-card-desc">
-                      Designed to fit naturally into your everyday life and corporate schedule.
+                      Fits around your day.
                     </p>
                   </div>
 
@@ -923,7 +924,7 @@ export default function App() {
                       <span className="gauge-big-stat">99%</span>
                       <span className="gauge-pill-target">+15MIN</span>
                     </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--slate-mid)', fontWeight: 600, marginTop: '2px' }}>
+                    <div className="gauge-sub-label" style={{ fontSize: '0.72rem', fontWeight: 600, marginTop: '2px' }}>
                       Typical Response Target
                     </div>
 
@@ -948,7 +949,7 @@ export default function App() {
                         />
                         <defs>
                           <linearGradient id="dialTealGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                            <stop offset="0%" stopColor="#1599ac" />
+                            <stop offset="0%" stopColor="#0e7c8c" />
                             <stop offset="100%" stopColor="#2ab5c0" />
                           </linearGradient>
                         </defs>
@@ -1025,20 +1026,20 @@ export default function App() {
                   <div className="tri-card-gradient" />
                   <div className="tri-card-info">
                     <div className="tri-card-category">Glass &amp; Partition Care</div>
-                    <h3 className="tri-card-title">Commercial Glass &amp; Facade Maintenance</h3>
+                    <h2 className="tri-card-title">Commercial Glass &amp; Facade Maintenance</h2>
                   </div>
                 </div>
 
                 <div className="editorial-tri-card">
                   <img
-                    src="/images/office-cleaning.jpg"
+                    src="/images/office-desk-cleaning.jpg"
                     alt="Cleaner in uniform sanitising corporate desks and office surfaces"
                     className="tri-card-img"
                   />
                   <div className="tri-card-gradient" />
                   <div className="tri-card-info">
                     <div className="tri-card-category">Workplace Hygiene</div>
-                    <h3 className="tri-card-title">Office Desks &amp; Boardroom Detailing</h3>
+                    <h2 className="tri-card-title">Office Desks &amp; Boardroom Detailing</h2>
                   </div>
                 </div>
 
@@ -1051,7 +1052,7 @@ export default function App() {
                   <div className="tri-card-gradient" />
                   <div className="tri-card-info">
                     <div className="tri-card-category">Residential Excellence</div>
-                    <h3 className="tri-card-title">Meticulous Domestic Living Care</h3>
+                    <h2 className="tri-card-title">Meticulous Domestic Living Care</h2>
                   </div>
                 </div>
               </div>
@@ -1069,92 +1070,73 @@ export default function App() {
                   </div>
                 </div>
                 <p className="center-subtext">
-                  Comprehensive cleaning solutions engineered for corporate hygiene, seamless scheduling, and pristine environments.
+                  Cleaning for workplaces and homes, on your schedule.
                 </p>
               </div>
 
-              <div className="dark-service-row">
-                {/* Card 1: Corporate Vacuuming & Surface Care */}
-                <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[0])} style={{ cursor: 'pointer' }}>
-                  <img
-                    src="/images/contract-cleaning.jpg"
-                    alt="Cleaner vacuuming modern corporate office floor"
-                    className="dark-card-bg-img"
-                  />
-                  <div className="dark-card-gradient" />
-                  <div className="dark-card-top">
-                    <div className="dark-card-icon-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2" ry="2" /><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" /></svg></div>
-                    <span className="dark-card-num">01</span>
-                  </div>
-                  <div className="dark-card-bottom">
-                    <h3 className="dark-card-title">CORPORATE &amp; OFFICE</h3>
-                    <p className="dark-card-desc">Scheduled workplace cleaning tailored to corporate headquarters and dynamic offices.</p>
-                    <div className="dark-card-arrow-circle">↗</div>
-                  </div>
-                </div>
-
-                {/* Card 2: Residential Kitchen & Living Clean */}
-                <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[1])} style={{ cursor: 'pointer' }}>
-                  <img
-                    src="/images/kitchen-cleaning.jpg"
-                    alt="Cleaner wiping down modern kitchen surfaces"
-                    className="dark-card-bg-img"
-                  />
-                  <div className="dark-card-gradient" />
-                  <div className="dark-card-top">
-                    <div className="dark-card-icon-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></svg></div>
-                    <span className="dark-card-num">02</span>
-                  </div>
-                  <div className="dark-card-bottom">
-                    <h3 className="dark-card-title">HOME &amp; RESIDENTIAL</h3>
-                    <p className="dark-card-desc">Meticulous housekeeping, deep kitchen sanitisation, and routine domestic care.</p>
-                    <div className="dark-card-arrow-circle">↗</div>
-                  </div>
-                </div>
-
-                {/* Card 3: Care Living Infection Control */}
-                <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[3])} style={{ cursor: 'pointer' }}>
-                  <img
-                    src="/images/care-cleaning.jpg"
-                    alt="Healthcare cleaner in gloves disinfecting touchpoints"
-                    className="dark-card-bg-img"
-                  />
-                  <div className="dark-card-gradient" />
-                  <div className="dark-card-top">
-                    <div className="dark-card-icon-pill">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-                        <line x1="12" y1="8" x2="12" y2="14" />
-                        <line x1="9" y1="11" x2="15" y2="11" />
-                      </svg>
+              <div className="pillar-row">
+                {[
+                  {
+                    service: SERVICES_DATA[0],
+                    num: '01',
+                    title: 'Corporate & Office',
+                    desc: 'Scheduled cleaning for offices and boardrooms.',
+                    img: '/images/office-desk-cleaning.jpg',
+                    alt: 'Cleaner wiping down office desks',
+                    icon: <><rect x="4" y="2" width="16" height="20" rx="2" ry="2" /><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01" /></>,
+                  },
+                  {
+                    service: SERVICES_DATA[1],
+                    num: '02',
+                    title: 'Home & Residential',
+                    desc: 'Regular and deep cleaning for your home.',
+                    img: '/images/kitchen-cleaning.jpg',
+                    alt: 'Cleaner wiping down modern kitchen surfaces',
+                    icon: <><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><polyline points="9 22 9 12 15 12 15 22" /></>,
+                  },
+                  {
+                    service: SERVICES_DATA[3],
+                    num: '03',
+                    title: 'Care & Healthcare',
+                    desc: 'Infection-control cleaning for care settings.',
+                    img: '/images/care-cleaning.jpg',
+                    alt: 'Healthcare cleaner in gloves disinfecting touchpoints',
+                    icon: <><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><line x1="12" y1="8" x2="12" y2="14" /><line x1="9" y1="11" x2="15" y2="11" /></>,
+                  },
+                  {
+                    service: SERVICES_DATA[7],
+                    num: '04',
+                    title: 'Specialist & Post-Build',
+                    desc: 'Floor restoration and post-build cleans.',
+                    img: '/service_floor.jpg',
+                    alt: 'Cleaner operating commercial floor buffer machine',
+                    icon: <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />,
+                  },
+                ].map((card) => (
+                  <button
+                    key={card.num}
+                    type="button"
+                    className="pillar-card"
+                    onClick={() => handleInitiateBooking(card.service)}
+                    aria-label={`Book ${card.title} cleaning`}
+                  >
+                    <div className="pillar-media">
+                      <img src={card.img} alt={card.alt} className="pillar-img" loading="lazy" />
+                      <span className="pillar-num">{card.num}</span>
                     </div>
-                    <span className="dark-card-num">03</span>
-                  </div>
-                  <div className="dark-card-bottom">
-                    <h3 className="dark-card-title">CARE &amp; HEALTHCARE</h3>
-                    <p className="dark-card-desc">Infection control and hospital-standard hygiene for clinical and assisted living.</p>
-                    <div className="dark-card-arrow-circle">↗</div>
-                  </div>
-                </div>
-
-                {/* Card 4: Specialist Floor Buffing */}
-                <div className="dark-service-card" onClick={() => handleInitiateBooking(SERVICES_DATA[7])} style={{ cursor: 'pointer' }}>
-                  <img
-                    src="/service_floor.jpg"
-                    alt="Cleaner operating commercial floor buffer machine"
-                    className="dark-card-bg-img"
-                  />
-                  <div className="dark-card-gradient" />
-                  <div className="dark-card-top">
-                    <div className="dark-card-icon-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" /></svg></div>
-                    <span className="dark-card-num">04</span>
-                  </div>
-                  <div className="dark-card-bottom">
-                    <h3 className="dark-card-title">SPECIALIST &amp; POST-BUILD</h3>
-                    <p className="dark-card-desc">Commercial floor restoration, steam extraction, and post-construction sparkle cleaning.</p>
-                    <div className="dark-card-arrow-circle">↗</div>
-                  </div>
-                </div>
+                    <div className="pillar-body">
+                      <span className="pillar-icon" aria-hidden="true">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{card.icon}</svg>
+                      </span>
+                      <h2 className="pillar-title">{card.title}</h2>
+                      <p className="pillar-desc">{card.desc}</p>
+                      <span className="pillar-cta">
+                        Book this service
+                        <span className="pillar-cta-arrow" aria-hidden="true">→</span>
+                      </span>
+                    </div>
+                  </button>
+                ))}
               </div>
             </div>
           </section>
@@ -1168,7 +1150,7 @@ export default function App() {
                   CLEANING THAT FITS YOUR SPACE.
                 </h2>
                 <p className="center-subtext">
-                  From recurring corporate contracts to meticulous domestic deep cleans, our verified teams deliver consistent excellence.
+                  From office contracts to home deep cleans.
                 </p>
               </div>
 
@@ -1223,12 +1205,6 @@ export default function App() {
                           </h3>
                           <span className="service-price-pill">From £{service.price}</span>
                         </div>
-                        {service.pricingNote && (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--teal)', fontWeight: 600, marginTop: '4px', marginBottom: '6px' }}>
-                            ℹ {service.pricingNote}
-                          </div>
-                        )}
-                        <p className="service-card-text">{service.desc}</p>
                       </div>
                       <div className="service-card-actions">
                         <button
@@ -1267,7 +1243,7 @@ export default function App() {
                   />
                   <div className="feature-float-badge">
                     <div className="float-badge-title">Contract Reliability</div>
-                    <div className="float-badge-sub">Fully vetted, uniformed staff with supervisory audits.</div>
+                    <div className="float-badge-sub">Vetted, uniformed staff.</div>
                   </div>
                 </div>
                 <div className="feature-panel-text">
@@ -1277,7 +1253,7 @@ export default function App() {
                     PROFESSIONAL CARE.
                   </h2>
                   <p className="panel-description">
-                    Reliable cleaning services tailored to your workplace and business requirements. We support modern offices, financial institutions, and commercial facilities with discreet, uncompromising service.
+                    Reliable, discreet cleaning for offices and commercial spaces.
                   </p>
                   <a href="#quote" className="panel-cta-btn" onClick={() => setQuoteTab('corporate')}>
                     Request a Corporate Quote
@@ -1294,7 +1270,7 @@ export default function App() {
                     A BETTER FEELING.
                   </h2>
                   <p className="panel-description">
-                    Thoughtful, reliable cleaning for the spaces you call home. Experience the comfort of a spotless living room, pristine kitchen, and revitalised bathrooms serviced by background-checked cleaning professionals.
+                    Thorough home cleaning by background-checked professionals.
                   </p>
                   <a href="#quote" className="panel-cta-btn" onClick={() => setQuoteTab('general')}>
                     Explore Home Cleaning
@@ -1308,7 +1284,7 @@ export default function App() {
                   />
                   <div className="feature-float-badge">
                     <div className="float-badge-title">Domestic Peace of Mind</div>
-                    <div className="float-badge-sub">Eco-friendly materials, verified background checks.</div>
+                    <div className="float-badge-sub">Eco-friendly, vetted cleaners.</div>
                   </div>
                 </div>
               </div>
@@ -1324,21 +1300,52 @@ export default function App() {
                   SECTORS WE SERVE.
                 </h2>
                 <p className="center-subtext" style={{ color: 'rgba(255,255,255,0.7)' }}>
-                  Tailored protocols, sector-specific certifications, and precision hygiene across every environment.
+                  Cleaning tailored to every sector.
                 </p>
               </div>
 
-              <div className="sectors-grid">
-                {SECTORS_DATA.map((sector, idx) => (
-                  <div key={idx} className="sector-card">
-                    <img src={sector.img} alt={`${sector.name} professional cleaning`} className="sector-bg-img" />
-                    <div className="sector-gradient" />
-                    <div className="sector-content">
-                      <div className="sector-tag">{sector.tag}</div>
-                      <h3 className="sector-name">{sector.name}</h3>
-                    </div>
+              <div className="sectors-showcase">
+                <ul className="sectors-list">
+                  {SECTORS_DATA.map((sector, idx) => (
+                    <li key={sector.name}>
+                      <button
+                        type="button"
+                        className={`sector-row ${activeSector === idx ? 'active' : ''}`}
+                        onMouseEnter={() => setActiveSector(idx)}
+                        onFocus={() => setActiveSector(idx)}
+                        onClick={() => setActiveSector(idx)}
+                        aria-pressed={activeSector === idx}
+                      >
+                        <img src={sector.img} alt="" className="sector-row-thumb" loading="lazy" />
+                        <span className="sector-row-num">{String(idx + 1).padStart(2, '0')}</span>
+                        <span className="sector-row-name">{sector.name}</span>
+                        <span className="sector-row-tag">{sector.tag}</span>
+                        <span className="sector-row-arrow" aria-hidden="true">→</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="sectors-stage" aria-hidden="true">
+                  {SECTORS_DATA.map((sector, idx) => (
+                    <img
+                      key={sector.name}
+                      src={sector.img}
+                      alt=""
+                      className={`sectors-stage-img ${activeSector === idx ? 'active' : ''}`}
+                      loading="lazy"
+                    />
+                  ))}
+                  <div className="sectors-stage-shade" />
+                  <div className="sectors-stage-caption" key={activeSector}>
+                    <span className="sectors-stage-tag">{SECTORS_DATA[activeSector].tag}</span>
+                    <span className="sectors-stage-name">{SECTORS_DATA[activeSector].name}</span>
                   </div>
-                ))}
+                  <span className="sectors-stage-count">
+                    {String(activeSector + 1).padStart(2, '0')}
+                    <span> / {String(SECTORS_DATA.length).padStart(2, '0')}</span>
+                  </span>
+                </div>
               </div>
             </div>
           </section>
@@ -1352,7 +1359,7 @@ export default function App() {
                   THE DETAILS MATTER.
                 </h2>
                 <p className="center-subtext">
-                  We believe true professionalism lies in the subtle nuances — the uncompromised corners, the verified staff, and the consistent reliability.
+                  Vetted staff, no missed corners, every time.
                 </p>
               </div>
 
@@ -1377,7 +1384,7 @@ export default function App() {
                   OUR PROCESS.
                 </h2>
                 <p className="center-subtext">
-                  A structured five-stage delivery pathway from initial survey to ongoing hygiene verification.
+                  Five simple steps from first call to ongoing checks.
                 </p>
               </div>
 
@@ -1402,7 +1409,7 @@ export default function App() {
                   LET'S TALK ABOUT YOUR SPACE.
                 </h2>
                 <p className="center-subtext">
-                  Submit your details below for a fast, transparent, and non-obligatory quote tailored to your environment.
+                  Get a fast, no-obligation quote.
                 </p>
               </div>
 
@@ -1757,6 +1764,10 @@ export default function App() {
         setMode={setAuthMode}
         message={authMessage}
         onLogin={handleLogin}
+        onSessionStart={(u) => {
+          startSession(u);
+          showToast('Password updated. You are now signed in.');
+        }}
         onRegister={handleRegister}
         onOpenPrivacy={() => {
           setAuthModalOpen(false);
@@ -1805,6 +1816,8 @@ export default function App() {
         }
         onCancelBooking={handleCancelBooking}
         onBookingPaid={handleBookingPaid}
+        fromCache={bookingsFromCache}
+        onRefresh={refreshMyBookings}
         onBookNew={() => {
           navigateTo('home', 'services');
         }}
@@ -1815,9 +1828,9 @@ export default function App() {
         isOpen={Boolean(directPayBooking)}
         onClose={() => setDirectPayBooking(null)}
         booking={directPayBooking}
+        payToken={directPayToken}
         onPaymentSuccess={(updated) => {
           handleBookingPaid(updated);
-          setDirectPayBooking(null);
         }}
       />
     </div>

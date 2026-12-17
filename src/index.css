@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Outfit:wght@300;400;500;600;700;800;900&display=swap');
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -18,14 +17,14 @@
   --navy-muted: rgba(16, 38, 74, 0.7);
   
   --black: #101114;
-  --teal: #1599AC;
+  --teal: #0E7C8C; /* AA contrast on white (4.9:1); the old #1599AC was 3.4:1 */
   --teal-light: #e0f6f9;
-  --teal-glow: rgba(21, 153, 172, 0.25);
+  --teal-glow: rgba(14, 124, 140, 0.25);
   
   /* Slate & Muted tones */
   --slate-dark: #334155;
   --slate-mid: #64748B;
-  --slate-light: #94A3B8;
+  --slate-light: #667085;
   --slate-subtle: #cbd5e1;
   --border-light: rgba(16, 38, 74, 0.08);
   --border-medium: rgba(16, 38, 74, 0.15);
@@ -53,6 +52,13 @@
 html {
   scroll-behavior: smooth;
   font-size: 16px;
+}
+
+/* Desktop: larger base size; all rem-based text scales up with it */
+@media (min-width: 1025px) {
+  html {
+    font-size: 18px;
+  }
 }
 
 body {
@@ -106,4 +112,48 @@ input, select, textarea, button {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--teal);
+}
+
+/* ── Accessibility: skip link and visible keyboard focus (WCAG 2.4.1, 2.4.7) ── */
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 10000;
+  background: var(--navy);
+  color: #ffffff;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.skip-link:focus {
+  top: 12px;
+}
+main:focus {
+  outline: none;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[role="radio"]:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 3px solid #0b5f6c !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.9) !important;
+}
+
+/* ── Reflow: no horizontal scrolling down to 320 px (WCAG 1.4.10) ── */
+html,
+body {
+  overflow-x: hidden;
+}
+img,
+video,
+svg {
+  max-width: 100%;
 }

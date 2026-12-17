@@ -27,7 +27,7 @@ export default function LegalPage({ page = 'privacy', onNavigate }) {
   const other = page === 'privacy' ? { key: 'terms', label: 'Terms of Service' } : { key: 'privacy', label: 'Privacy Policy' };
 
   return (
-    <main className="legal-page">
+    <main id="main-content" tabIndex={-1} className="legal-page">
       <div className="legal-container">
         <nav className="legal-breadcrumb" aria-label="Breadcrumb">
           <button type="button" onClick={() => onNavigate && onNavigate('home')}>Home</button>

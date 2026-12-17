@@ -125,7 +125,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
           <div className="about-ref-hero-right">
             <div className="about-ref-portrait-card">
               <img
-                src="/images/office-cleaning.jpg"
+                src="/images/office-desk-cleaning.jpg"
                 alt="Uniformed professional cleaner inspecting pristine corporate desk"
                 className="ref-portrait-img"
               />
@@ -229,7 +229,7 @@ export default function AboutPage({ onNavigate, onInitiateBooking }) {
 
             <div className="mosaic-card mosaic-tall-card">
               <img
-                src="/images/office-cleaning.jpg"
+                src="/images/office-desk-cleaning.jpg"
                 alt="Corporate desk touchpoint sanitisation"
                 className="mosaic-img"
               />

@@ -23,7 +23,7 @@ beforeEach(() => {
 
 test('home page renders the service catalogue', () => {
   render(<App />);
-  expect(screen.getByText(/Meet Licht\./i)).toBeInTheDocument();
+  expect(screen.getByText(/Spotless Spaces\./i)).toBeInTheDocument();
   expect(screen.getAllByText('Book Now')).toHaveLength(8);
 });
 
@@ -35,7 +35,7 @@ test('C3: a rejected login does NOT create a session or open admin', async () =>
   fireEvent.change(dialog.querySelector('input[type="password"]'), { target: { value: 'wrong-password' } });
   fireEvent.submit(dialog.querySelector('form'));
 
-  await waitFor(() => expect(within(dialog).getByText(/failed|incorrect|could not/i)).toBeInTheDocument());
+  await waitFor(() => expect(within(dialog).getByText(/failed|incorrect|could not|unavailable|didn.t work/i)).toBeInTheDocument());
   expect(localStorage.getItem('licht_user')).toBeNull();
   expect(localStorage.getItem('licht_admin_auth')).toBeNull();
   expect(screen.queryByText(/Admin Portal/i)).not.toBeInTheDocument();
